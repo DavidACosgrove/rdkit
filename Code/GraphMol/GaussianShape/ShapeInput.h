@@ -188,6 +188,10 @@ class RDKIT_GAUSSIANSHAPE_EXPORT ShapeInput {
   const std::vector<double> &getCoords() const {
     return d_coords[d_activeShape];
   }
+  const std::vector<double> &getCoords(unsigned int shapeNum) const {
+    PRECONDITION(shapeNum < d_coords.size(), "shapeNum out of range");
+    return d_coords[shapeNum];
+  }
   //! Get the alpha values for the atoms and color features in the shape.
   const std::vector<double> &getAlphas() const { return d_alphas; }
   //! Multiply the alpha value for the given atom/feature by -1.0
@@ -256,7 +260,8 @@ class RDKIT_GAUSSIANSHAPE_EXPORT ShapeInput {
   //! are added as xenon atoms.  If withBonds is false, just makes a molecule
   //! from the atoms, otherwise builds a full molecule.
   std::unique_ptr<RWMol> shapeToMol(bool includeColors = false,
-                                    bool withBonds = true) const;
+                                    bool withBonds = true,
+                                    int shapeNum = -1) const;
 
   //! Find the best similarity score between all shapes in this shape and the
   //! other one. Stops as soon as it gets something above the threshold.

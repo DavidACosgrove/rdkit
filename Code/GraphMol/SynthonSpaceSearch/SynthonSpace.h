@@ -379,6 +379,20 @@ class RDKIT_SYNTHONSPACESEARCH_EXPORT SynthonSpace {
       std::uint64_t startLine,
       std::uint64_t finishLine = std::numeric_limits<std::uint64_t>::max());
 
+  /*! Perform a shape similarity search with the given query molecule
+   * across the synthonspace library.  Duplicate SMILES strings produced by
+   * different reactions will be returned.  Requires a query with at least
+   * 1 3D conformer.  Only the first conformer will be used in the search.
+   * Uses the new algorithm.
+   *
+   * @param query : query molecule
+   * @param params : (optional) settings for the search
+   * @return : the hits as a SearchResults object.
+   */
+  SearchResults shapeSearch2(
+      const ROMol &query,
+      const SynthonSpaceSearchParams &params = SynthonSpaceSearchParams());
+
   /*!
    *
    * @param inFilename: name of the file containing the synthon-based library.

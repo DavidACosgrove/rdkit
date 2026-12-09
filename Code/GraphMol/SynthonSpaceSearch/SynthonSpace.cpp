@@ -32,6 +32,7 @@
 #include <GraphMol/SynthonSpaceSearch/SynthonSpaceFingerprintSearcher.h>
 #include <GraphMol/SynthonSpaceSearch/SynthonSpaceRascalSearcher.h>
 #include <GraphMol/SynthonSpaceSearch/SynthonSpaceShapeSearcher.h>
+#include "GraphMol/SynthonSpaceSearch/SynthonSpaceShapeSearcher2.h"
 #include <GraphMol/SynthonSpaceSearch/SynthonSpaceSearch_details.h>
 #include <GraphMol/SynthonSpaceSearch/SynthonSpaceSubstructureSearcher.h>
 #include <GraphMol/SynthonSpaceSearch/SynthonSet.h>
@@ -358,6 +359,26 @@ SearchResults SynthonSpace::shapeSearch(const ROMol &query,
                "Search startLine must be less than finishLine.");
   SynthonSpaceShapeSearcher ssss(query, params, nullptr);
   return ssss.checkPossibleHits(startLine, finishLine);
+}
+
+SearchResults SynthonSpace::shapeSearch2(
+    const ROMol &query, const SynthonSpaceSearchParams &params) {
+  PRECONDITION(query.getNumAtoms() != 0, "Search query must contain atoms.");
+
+  // It there's 2 fragments in the query, join them together with
+  // a zero-order bond between the closest atoms in each.
+  // More than 2 fragments aren't allowed for now so an exception will be
+  // thrown in addZeroBonds... if there are.
+  std::vector<std::vector<int>> frags;
+  auto numFrags = MolOps::getMolFrags(query, frags);
+  std::unique_ptr<ROMol> queryCp;
+  if (numFrags > 1) {
+    queryCp = addZeroOrderBondsBetweenFrags(query, frags);
+  } else {
+    queryCp.reset(new RWMol(query));
+  }
+  SynthonSpaceShapeSearcher2 ssss2(*queryCp, params, this);
+  return ssss2.search(ThreadMode::ThreadFragments);
 }
 
 namespace {

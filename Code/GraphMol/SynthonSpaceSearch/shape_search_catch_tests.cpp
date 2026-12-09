@@ -590,7 +590,8 @@ TEST_CASE("Best hits false") {
                                  0.863, 0.856, 0.822, 0.820};
   int i = 0;
   for (const auto &mol : results.getHitMolecules()) {
-    std::cout << mol->getName() << " : " << mol->getProp<double>("Similarity") << " vs " << fullScores[i] << std::endl;
+    std::cout << mol->getName() << " : " << mol->getProp<double>("Similarity")
+              << " vs " << fullScores[i] << std::endl;
     CHECK((mol->getProp<double>("Similarity") <= fullScores[i++]));
     CHECK(std::ranges::find(
               expNames, mol->getProp<std::string>(common_properties::_Name)) !=
@@ -644,3 +645,50 @@ TEST_CASE("Github 9744 - possible hits not in descending order of similarity") {
     lineNum++;
   }
 }
+
+TEST_CASE("ShapeSearch2 Amide") {
+  std::string fName(rdbase);
+  std::string fullRoot(fName + "/Code/GraphMol/SynthonSpaceSearch/data/");
+  std::string dbName = fullRoot + "amide_space_shapes.spc";
+  SynthonSpace synthonspace;
+  synthonspace.readDBFile(dbName);
+  auto queryMol =
+      "O=C(c1ccccc1)N1CCCC1 |(0.0443291,-1.81486,-1.76886;0.0506321,-0.858174,-0.921491;1.37975,-0.430412,-0.483603;2.18964,-1.35506,0.144714;3.47088,-1.00454,0.585539;3.93803,0.297573,0.388032;3.1267,1.22739,-0.242406;1.85597,0.849751,-0.670531;-1.14837,-0.261434,-0.446583;-1.26073,0.836916,0.520219;-2.73583,1.04666,0.696614;-3.34033,-0.283345,0.290893;-2.46516,-0.679843,-0.874401)|"_smiles;
+  REQUIRE(queryMol);
+
+  MolToMolFile(*queryMol, "query.sdf");
+  SynthonSpaceSearchParams params;
+  auto results = synthonspace.shapeSearch2(*queryMol, params);
+}
+
+TEST_CASE("ShapeSearch2 Urea") {
+  std::string fName(rdbase);
+  std::string fullRoot(fName + "/Code/GraphMol/SynthonSpaceSearch/data/");
+  std::string dbName = fullRoot + "urea_space_shapes.spc";
+  SynthonSpace synthonspace;
+  synthonspace.readDBFile(dbName);
+  auto queryMol =
+      "C[C@@H]1C[C@@H](NC(=O)NC2COC2)CN(C(=O)c2nccnc2F)C1 |(-1.91985,2.98109,-0.558777;-1.30452,1.63564,-0.325912;0.0950765,1.51265,-0.879804;0.614823,0.163329,-0.539954;1.64525,0.412056,0.483812;2.95926,-0.00844816,0.131906;3.13605,-0.550012,-1.00511;4.08836,0.130786,0.954131;5.36024,-0.357809,0.429867;6.14621,-1.18249,1.41502;6.7789,-0.0508368,1.88547;6.48976,0.587947,0.699208;-0.30151,-0.836525,0.022711;-1.70722,-0.651345,-0.254045;-2.62753,-1.60386,0.248118;-2.14162,-2.57319,0.902894;-4.05467,-1.5665,0.0799845;-4.62163,-2.61764,-0.580949;-5.9545,-2.63012,-0.755878;-6.77119,-1.62099,-0.292825;-6.22613,-0.581751,0.358873;-4.88166,-0.562955,0.538956;-4.38783,0.50156,1.20819;-2.07373,0.514746,-1.03152),wD:1.0,wU:3.3|"_smiles;
+  REQUIRE(queryMol);
+
+  MolToMolFile(*queryMol, "query.sdf");
+  SynthonSpaceSearchParams params;
+  auto results = synthonspace.shapeSearch2(*queryMol, params);
+}
+
+TEST_CASE("ShapeSearch2 Triazole") {
+  std::string fName(rdbase);
+  std::string fullRoot(fName + "/Code/GraphMol/SynthonSpaceSearch/data/");
+  std::string dbName = fullRoot + "triazole_space_shapes.spc";
+  SynthonSpace synthonspace;
+  synthonspace.readDBFile(dbName);
+  auto queryMol =
+      "C[C@H]1CCN(c2nnc(CO)n2C2CCCC2)C1 |(3.88187,-1.9608,1.02401;3.40947,-0.556473,0.685633;3.49763,-0.278493,-0.787477;2.18424,0.313597,-1.21035;1.39217,0.480256,0.0110759;0.36454,1.42337,0.278193;0.656593,2.66561,0.766052;-0.477075,3.33073,0.923413;-1.48168,2.52297,0.540741;-2.93641,2.8664,0.551747;-3.33354,3.43671,-0.657732;-0.965924,1.32594,0.134935;-1.71735,0.224133,-0.333621;-1.11549,-0.643316,-1.37025;-2.26431,-1.65079,-1.54776;-2.58926,-1.96617,-0.0975393;-2.00229,-0.836476,0.740437;1.90383,-0.551243,0.906815),wD:1.0|"_smiles;
+  REQUIRE(queryMol);
+
+  MolToMolFile(*queryMol, "query.sdf");
+  SynthonSpaceSearchParams params;
+  auto results = synthonspace.shapeSearch2(*queryMol, params);
+}
+
+TEST_CASE("Bad Maximum Tversky Score") {}

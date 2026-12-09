@@ -176,7 +176,7 @@ ShapeInput::ShapeInput(const ROMol &mol, const int confId,
   }
   d_activeShape = 0;
   calcNormalization();
-  calcExtremes();
+  calculateExtremes();
   calculateSelfOverlaps(overlayOpts);
   if (opts.shapePruneThreshold > 0.0 && tmpMol->getNumConformers() > 1) {
     pruneShapes(opts.shapePruneThreshold);
@@ -460,7 +460,8 @@ void ShapeInput::transformCoords(RDGeom::Transform3D &xform) {
 }
 
 std::unique_ptr<RWMol> ShapeInput::shapeToMol(const bool includeColors,
-                                              const bool withBonds) const {
+                                              const bool withBonds,
+                                              int shapeNum) const {
   std::unique_ptr<RWMol> mol;
   if (withBonds) {
     // The SMILES string and the atom coordinates should be in the same
@@ -504,7 +505,7 @@ std::unique_ptr<RWMol> ShapeInput::shapeToMol(const bool includeColors,
     num += getNumFeatures();
   }
   const auto conf = new Conformer(num);
-  const auto &shapeCds = getCoords();
+  const auto &shapeCds = shapeNum == -1 ? getCoords() : getCoords(shapeNum);
   for (unsigned int i = 0; i < num; i++) {
     auto &pos = conf->getAtomPos(i);
     pos.x = shapeCds[3 * i];
@@ -522,7 +523,7 @@ std::array<double, 3> ShapeInput::bestSimilarity(
   bestThisShape = -1;
   bestFitShape = -1;
   std::array<double, 3> bestSim{-1.0, -1.0, -1.0};
-  if (maxPossibleSimilarity(fitShape) < threshold) {
+  if (maxPossibleSimilarity(fitShape, overlayOpts) < threshold) {
     return bestSim;
   }
 
@@ -564,10 +565,10 @@ double ShapeInput::maxPossibleSimilarity(
   double maxSim = 0.0;
   for (unsigned int i = 0; i < getNumShapes(); i++) {
     for (unsigned int j = 0; j < fitShape.getNumShapes(); j++) {
-      const auto sim = maxScore(fitShape.d_selfOverlapShapeVols[j],
-                                d_selfOverlapShapeVols[i],
-                                fitShape.d_selfOverlapColorVols[j],
-                                d_selfOverlapColorVols[i], overlayOpts);
+      const auto sim = maxScore(
+          d_selfOverlapShapeVols[i], fitShape.d_selfOverlapShapeVols[j],
+          d_selfOverlapColorVols[i], fitShape.d_selfOverlapColorVols[j],
+          overlayOpts);
       if (sim > maxSim) {
         maxSim = sim;
       }

@@ -48,7 +48,7 @@ class SynthonSpaceSearcher {
 
   virtual ~SynthonSpaceSearcher() = default;
 
-  SearchResults search(ThreadMode threadMode);
+  virtual SearchResults search(ThreadMode threadMode);
   void search(const SearchResultCallback &cb, ThreadMode threadMode);
   // Take the contents of d_params.possibleHitsFile between the
   // given lines, build them, check against the query and return

@@ -265,9 +265,10 @@ StartMode decideStartModeFromEigenValues(const ShapeInput &refShape,
   return startModeWF;
 }
 
-std::array<double, 3> alignShape(ShapeInput &refShape, ShapeInput &fitShape,
-                                 RDGeom::Transform3D &bestXform,
-                                 const ShapeOverlayOptions &overlayOpts) {
+std::array<double, 3> alignShape(
+    ShapeInput &refShape, ShapeInput &fitShape, RDGeom::Transform3D &bestXform,
+    const ShapeOverlayOptions &overlayOpts,
+    std::vector<std::pair<double, RDGeom::Transform3D>> *allOvs) {
   unsigned int finalRotIndex = 1;
   auto startMode = overlayOpts.startMode;
   if (startMode == StartMode::A_LA_PUBCHEM) {
@@ -338,6 +339,10 @@ std::array<double, 3> alignShape(ShapeInput &refShape, ShapeInput &fitShape,
 
   // Do it in 2 cycles, a quick optimisation first, followed by an additional
   // longer one for those that look like they're going to win.
+  if (allOvs) {
+    allOvs->reserve(aligners.size());
+  }
+
   for (unsigned int cycle = 0; cycle < 2; cycle++) {
     std::ranges::sort(bestScoreForStart,
                       [](const auto &p1, const auto &p2) -> bool {
@@ -354,6 +359,11 @@ std::array<double, 3> alignShape(ShapeInput &refShape, ShapeInput &fitShape,
       std::array<double, 20> outScores;
       aligners[m]->doOverlay(outScores, cycle);
       nextBestScoreForStart.emplace_back(outScores[0], m);
+      if (cycle == 1 && allOvs) {
+        RDGeom::Transform3D xform;
+        aligners[m]->getFinalQuatTrans(xform);
+        allOvs->emplace_back(std::make_pair(outScores[0], xform));
+      }
       if (outScores[0] > bestTotal) {
         bestTotal = outScores[0];
         bestScore =
@@ -367,10 +377,10 @@ std::array<double, 3> alignShape(ShapeInput &refShape, ShapeInput &fitShape,
 }
 }  // namespace
 
-std::array<double, 3> AlignShape(const ShapeInput &refShape,
-                                 ShapeInput &fitShape,
-                                 RDGeom::Transform3D *xform,
-                                 const ShapeOverlayOptions &overlayOpts) {
+std::array<double, 3> AlignShape(
+    const ShapeInput &refShape, ShapeInput &fitShape,
+    RDGeom::Transform3D *xform, const ShapeOverlayOptions &overlayOpts,
+    std::vector<std::pair<double, RDGeom::Transform3D>> *allOvs) {
   // The shapes aren't necessarily normalized (it's not done on creation, for
   // example) but they might need to be.
   auto workingRefShape = std::make_unique<ShapeInput>(refShape);
@@ -401,14 +411,24 @@ std::array<double, 3> AlignShape(const ShapeInput &refShape,
   }
 
   RDGeom::Transform3D bestXform;
-  const auto scores =
-      alignShape(*workingRefShape, *workingFitShape, bestXform, overlayOpts);
+  const auto scores = alignShape(*workingRefShape, *workingFitShape, bestXform,
+                                 overlayOpts, allOvs);
   if (!overlayOpts.normalize) {
     // Shove it back again.
     bestXform = moveFromOrigin * bestXform * moveToOrigin;
   } else {
     bestXform = computeFinalTransform(inRefTrans, inRefRot, inFitTrans,
                                       inFitRot, bestXform);
+  }
+  if (allOvs) {
+    for (auto &ov : *allOvs) {
+      if (!overlayOpts.normalize) {
+        ov.second = moveFromOrigin * ov.second * moveToOrigin;
+      } else {
+        ov.second = computeFinalTransform(inRefTrans, inRefRot, inFitTrans,
+                                          inFitRot, ov.second);
+      }
+    }
   }
   fitShape.transformCoords(bestXform);
   if (xform) {

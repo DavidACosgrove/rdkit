@@ -495,10 +495,16 @@ TEST_CASE("Shape More Small tests") {
     params.randomSeed = shapeBuildOptions.randomSeed;
     params.bestHit = true;
     auto queryMol = v2::SmilesParse::MolFromSmiles(querySmis[i]);
+    SDWriter molWriter("query_" + std::to_string(i) + ".sdf");
+    molWriter.write(*queryMol);
+    molWriter.close();
     auto results = synthonspace.shapeSearch(*queryMol, params);
     unsigned int j = 0;
+    SDWriter molWriter2("hits_" + std::to_string(i) + ".sdf");
+
     CHECK(expNumHits[i] == results.getHitMolecules().size());
     for (const auto &mol : results.getHitMolecules()) {
+      molWriter2.write(*mol);
       // Different machine/compiler combinations give slightly different results
       // for these tests which seems to be due to the conformer generator.
       CHECK(mol->getProp<double>("Similarity") > expScores[i][j]);
@@ -508,8 +514,10 @@ TEST_CASE("Shape More Small tests") {
       auto scores = GaussianShape::ScoreMolecule(*queryMol, *mol);
       CHECK_THAT(mol->getProp<double>("Similarity"),
                  Catch::Matchers::WithinAbs(scores[0], 0.001));
+      std::cout << MolToCXSmiles(*mol) << " " << mol->getName() << std::endl;
       ++j;
     }
+    molWriter2.close();
 #if 0
     // Leave this in for now, in case we need to check brute force search
     // in future.

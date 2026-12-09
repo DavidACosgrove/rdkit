@@ -2,8 +2,9 @@ if(RDK_BUILD_THREADSAFE_SSS)
 rdkit_library(SynthonSpaceSearch
         SynthonSpaceSearch_details.cpp SynthonSpace.cpp SynthonSet.cpp Synthon.cpp
         SynthonSpaceSearcher.cpp SynthonSpaceSubstructureSearcher.cpp SynthonSpaceFingerprintSearcher.cpp
-        SynthonSpaceRascalSearcher.cpp SynthonSpaceShapeSearcher.cpp
+        SynthonSpaceRascalSearcher.cpp SynthonSpaceShapeSearcher.cpp SynthonSpaceShapeSearcher2.cpp
         SynthonSpaceHitSet.cpp SearchResults.cpp SynthonShapeInput.cpp MemoryMappedFileReader.cpp
+        OverlaidSynthon.cpp OverlaidSynthonsGrid.cpp
         LINK_LIBRARIES SmilesParse FileParsers ChemTransforms Fingerprints SubstructMatch GraphMol RascalMCES
         GeneralizedSubstruct DistGeomHelpers DistGeometry Descriptors
         EnumerateStereoisomers GaussianShape)
@@ -11,8 +12,8 @@ target_compile_definitions(SynthonSpaceSearch PRIVATE RDKIT_SYNTHONSPACESEARCH_B
 
 rdkit_headers(SynthonSpace.h SynthonSet.h Synthon.h SearchResults.h SynthonShapeInput.h
         SynthonSpaceSearcher.h SynthonSpaceSubstructureSearcher.h SynthonSpaceFingerprintSearcher.h
-        SynthonSpaceRascalSearcher.h SynthonSpaceShapeSearcher.h ProgressBar.h
-        SynthonSpaceHitSet.h SynthonSpaceSearchHelpers.h SynthonSpaceSearch_details.h
+        SynthonSpaceRascalSearcher.h SynthonSpaceShapeSearcher.h SynthonSpaceShapeSearcher2.h
+        ProgressBar.h SynthonSpaceHitSet.h SynthonSpaceSearchHelpers.h SynthonSpaceSearch_details.h
         DEST GraphMol/SynthonSpaceSearch)
 
 rdkit_catch_test(testSynthonSpaceSubstructureSearch substructure_search_catch_tests.cpp

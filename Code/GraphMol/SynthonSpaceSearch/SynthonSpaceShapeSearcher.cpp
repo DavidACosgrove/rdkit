@@ -156,6 +156,7 @@ std::vector<std::vector<size_t>> getHitSynthons(
 }
 
 }  // namespace
+
 std::vector<std::unique_ptr<SynthonSpaceHitSet>>
 SynthonSpaceShapeSearcher::searchFragSet(
     const std::vector<std::shared_ptr<ROMol>> &fragSet,

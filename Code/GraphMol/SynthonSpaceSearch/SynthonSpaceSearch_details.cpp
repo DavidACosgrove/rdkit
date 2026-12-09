@@ -904,16 +904,24 @@ std::size_t buildProductHash(
 
 std::unique_ptr<ROMol> buildProduct(
     const std::vector<const ROMol *> &synthons) {
+  std::cout << synthons.size() << std::endl;
+  std::cout << synthons[0] << std::endl;
+  std::cout << synthons[1] << std::endl;
+  std::cout << MolToSmiles(*synthons[0]) << std::endl;
+  std::cout << MolToSmiles(*synthons[1]) << std::endl;
   MolzipParams mzparams;
   mzparams.label = MolzipLabel::Isotope;
   mzparams.alignCoordinates = true;
   auto prodMol = std::make_unique<RWMol>(*synthons.front());
+  std::cout << "first prodMol : " << MolToSmiles(*prodMol) << std::endl;
   for (size_t i = 1; i < synthons.size(); ++i) {
     prodMol->insertMol(*synthons[i]);
+    std::cout << i << "th prodMol : " << MolToSmiles(*prodMol) << std::endl;
   }
   std::unique_ptr<ROMol> zipProdMol;
   try {
     zipProdMol = molzip(*prodMol, mzparams);
+    std::cout << "zipper : " << zipProdMol << std::endl;
     MolOps::sanitizeMol(*static_cast<RWMol *>(zipProdMol.get()));
   } catch (std::exception &e) {
     std::cout << "AWOOGA :: Failed to zip " << MolToSmiles(*prodMol)

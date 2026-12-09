@@ -42,7 +42,8 @@ namespace GaussianShape {
 RDKIT_GAUSSIANSHAPE_EXPORT std::array<double, 3> AlignShape(
     const ShapeInput &refShape, ShapeInput &fitShape,
     RDGeom::Transform3D *xform = nullptr,
-    const ShapeOverlayOptions &overlayOpts = ShapeOverlayOptions());
+    const ShapeOverlayOptions &overlayOpts = ShapeOverlayOptions(),
+    std::vector<std::pair<double, RDGeom::Transform3D>> *allOvs = nullptr);
 
 //! Align a molecule to a reference shape
 /*!
@@ -159,8 +160,7 @@ RDKIT_GAUSSIANSHAPE_EXPORT std::array<double, 3> ScoreMolecule(
     const ShapeInput &refShape, const ROMol &fit,
     const ShapeInputOptions &fitOpts = ShapeInputOptions(),
     const ShapeOverlayOptions &overlayOpts = ShapeOverlayOptions(),
-    int fitConfId = -1,
-    std::pair<double, double> *overlapVols = nullptr);
+    int fitConfId = -1, std::pair<double, double> *overlapVols = nullptr);
 
 //! Score the overlap of a molecule to a reference molecule without moving
 //  either.
