@@ -166,6 +166,11 @@ RDKIT_SYNTHONSPACESEARCH_EXPORT std::size_t buildProductHash(
 // points are marking by isotope numbers on dummy atoms.
 RDKIT_SYNTHONSPACESEARCH_EXPORT std::unique_ptr<ROMol> buildProduct(
     const std::vector<const ROMol *> &synthons);
+// Zip the fragments together to make a 3D molecule.  As above, but
+// if possible optimises the torsions using the embedParams method.
+RDKIT_SYNTHONSPACESEARCH_EXPORT std::unique_ptr<ROMol> buildProduct3D(
+    const std::vector<const ROMol *> &synthons, int randomSeed,
+    std::uint64_t timeOut);
 
 // Make a map that has all the fragments with the same SMILES
 // in a vector keyed by that SMILES.

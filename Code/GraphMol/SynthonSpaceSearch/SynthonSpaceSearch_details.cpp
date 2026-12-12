@@ -904,24 +904,16 @@ std::size_t buildProductHash(
 
 std::unique_ptr<ROMol> buildProduct(
     const std::vector<const ROMol *> &synthons) {
-  std::cout << synthons.size() << std::endl;
-  std::cout << synthons[0] << std::endl;
-  std::cout << synthons[1] << std::endl;
-  std::cout << MolToSmiles(*synthons[0]) << std::endl;
-  std::cout << MolToSmiles(*synthons[1]) << std::endl;
   MolzipParams mzparams;
   mzparams.label = MolzipLabel::Isotope;
   mzparams.alignCoordinates = true;
   auto prodMol = std::make_unique<RWMol>(*synthons.front());
-  std::cout << "first prodMol : " << MolToSmiles(*prodMol) << std::endl;
   for (size_t i = 1; i < synthons.size(); ++i) {
     prodMol->insertMol(*synthons[i]);
-    std::cout << i << "th prodMol : " << MolToSmiles(*prodMol) << std::endl;
   }
   std::unique_ptr<ROMol> zipProdMol;
   try {
     zipProdMol = molzip(*prodMol, mzparams);
-    std::cout << "zipper : " << zipProdMol << std::endl;
     MolOps::sanitizeMol(*static_cast<RWMol *>(zipProdMol.get()));
   } catch (std::exception &e) {
     std::cout << "AWOOGA :: Failed to zip " << MolToSmiles(*prodMol)
@@ -929,6 +921,42 @@ std::unique_ptr<ROMol> buildProduct(
               << e.what() << std::endl;
   }
   return zipProdMol;
+}
+
+std::unique_ptr<ROMol> buildProduct3D(const std::vector<const ROMol *> &synthons,
+      int randomSeed, std::uint64_t timeOut) {
+  auto prod = details::buildProduct(synthons);
+  if (!prod) {
+      return prod;
+  }
+
+  auto dgParams = DGeomHelpers::ETKDGv4;
+  dgParams.randomSeed = randomSeed;
+  dgParams.timeout = timeOut;
+
+  // Optimise the torsions in the zipped molecule in case they have ended
+  // up somewhere that isn't sensible.
+  dgParams.optimizeConfWithId = prod->getConformer().getId();
+  // Add coords for the Hs or this can fail with v3.
+  prod.reset(MolOps::addHs(*prod, false, true));
+  auto res = DGeomHelpers::EmbedMolecule(*prod, dgParams);
+  if (res == -1) {
+    // It's a duff conformation, probably because the zip got confused.
+    // This happens in the triazole test, for example, where the connection
+    // points in some cases aren't well aligned due to one of the synthons
+    // flipping wrt where it ought to be.
+    // Build a single decent conformation to be getting on with.
+    dgParams.optimizeConfWithId = std::nullopt;
+    auto res = DGeomHelpers::EmbedMolecule(*prod, dgParams);
+    if (res == -1) {
+      // It's beyond hope, it seems.
+      prod.reset();
+      return prod;
+    }
+  }
+  prod.reset(MolOps::removeHs(*prod));
+  return prod;
+
 }
 
 std::map<std::string, std::vector<ROMol *>> mapFragsBySmiles(

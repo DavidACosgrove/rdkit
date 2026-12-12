@@ -514,7 +514,8 @@ TEST_CASE("Shape More Small tests") {
       auto scores = GaussianShape::ScoreMolecule(*queryMol, *mol);
       CHECK_THAT(mol->getProp<double>("Similarity"),
                  Catch::Matchers::WithinAbs(scores[0], 0.001));
-      std::cout << MolToCXSmiles(*mol) << " " << mol->getName() << std::endl;
+      std::cout << MolToCXSmiles(*mol) << " " << mol->getName() << " "
+                << scores[0] << std::endl;
       ++j;
     }
     molWriter2.close();

@@ -28,17 +28,22 @@ OverlaidSynthonsGrid::OverlaidSynthonsGrid(GaussianShape::ShapeInput &shape,
   const auto &cds = shape.getCoords();
   mins[0] = cds[3 * extremes[0]];
   mins[1] = cds[3 * extremes[1] + 1];
-  mins[2] = cds[3 + extremes[2] + 2];
+  mins[2] = cds[3 * extremes[2] + 2];
   maxs[0] = cds[3 * extremes[3]];
   maxs[1] = cds[3 * extremes[4] + 1];
-  maxs[2] = cds[3 + extremes[5] + 2];
+  maxs[2] = cds[3 * extremes[5] + 2];
+  std::cout << "shape extremes : " << mins[0] << " " << mins[1] << " "
+            << mins[2] << " and " << maxs[0] << " " << maxs[1] << " " << maxs[2]
+            << std::endl;
 
   d_origin[0] = mins[0] - padding;
-  d_origin[1] = maxs[1] - padding;
+  d_origin[1] = mins[1] - padding;
   d_origin[2] = mins[2] - padding;
   d_numX = 1 + (maxs[0] - mins[0] + 2 * padding) / d_spacing;
   d_numY = 1 + (maxs[1] - mins[1] + 2 * padding) / d_spacing;
   d_numZ = 1 + (maxs[2] - mins[2] + 2 * padding) / d_spacing;
+  std::cout << "origin : " << d_origin[0] << ", " << d_origin[1] << ", "
+            << d_origin[2] << std::endl;
   d_overlaidSynthons.resize(d_numX * d_numY * d_numZ);
 }
 
@@ -83,14 +88,21 @@ OverlaidSynthonsGrid::getGridPointContents(std::uint64_t pointId,
 
 std::int64_t OverlaidSynthonsGrid::getGridPointIndex(
     const double *point) const {
+  std::cout << "origin  " << d_origin[0] << ", " << d_origin[1] << ", "
+            << d_origin[2] << " to " << d_origin[0] + d_numX * d_spacing << ", "
+            << d_origin[1] + d_numY * d_spacing << ", "
+            << d_origin[2] + d_numZ * d_spacing << std::endl;
   std::array<double, 3> adjPoint{point[0] - d_origin[0], point[1] - d_origin[1],
                                  point[2] - d_origin[2]};
+  std::cout << "adjPoint : " << adjPoint[0] << ", " << adjPoint[1] << ", "
+            << adjPoint[2] << std::endl;
   adjPoint[0] /= d_spacing;
   adjPoint[1] /= d_spacing;
   adjPoint[2] /= d_spacing;
   int xi = static_cast<int>(floor(adjPoint[0] + 0.5));
   int yi = static_cast<int>(floor(adjPoint[1] + 0.5));
   int zi = static_cast<int>(floor(adjPoint[2] + 0.5));
+  std::cout << xi << " -> " << yi << " -> " << zi << std::endl;
 
   if ((xi < 0) || (xi >= static_cast<int>(d_numX))) {
     return -1;
@@ -138,16 +150,21 @@ std::int64_t OverlaidSynthonsGrid::getGridIndex(unsigned int xi,
   if (xi >= d_numX || yi >= d_numY || zi >= d_numZ) {
     return -1;
   }
-
   return (zi * d_numX * d_numY + yi * d_numX + xi);
 }
 
-void OverlaidSynthonsGrid::addSynthon(const OverlaidSynthon *ovSynth,
-                                      const GridType gridType) {
-  const auto &cds = gridType == GridType::Attach ? ovSynth->attachCoords
-                                                 : ovSynth->dummyCoords;
-  for (unsigned i = 0; i < ovSynth->numDummyAtoms; ++i) {
-    auto idx = getGridPointIndex(cds.data() + 3 * i);
+void OverlaidSynthonsGrid::addSynthon(const OverlaidSynthon *ovSynth) {
+  for (unsigned i = 0; i < ovSynth->synthon->getNumDummies(); ++i) {
+    std::cout << MolToCXSmiles(*ovSynth->getOverlaidSynthonMol()) << std::endl;
+    std::cout << ovSynth->dummyCoords[0] << ", " << ovSynth->dummyCoords[1]
+              << ", " << ovSynth->dummyCoords[2] << std::endl;
+    auto idx = getGridPointIndex(ovSynth->dummyCoords.data() + 3 * i);
+    std::cout << idx << std::endl;
+    unsigned int xi, yi, zi;
+    getGridIndices(idx, xi, yi, zi);
+    std::cout << ovSynth->dummyCoords[0] << ", " << ovSynth->dummyCoords[1]
+              << ", " << ovSynth->dummyCoords[2] << " gets idx " << idx
+              << " at " << xi << ", " << yi << ", " << zi << std::endl;
     if (idx != -1) {
       // If idx was -1, it was way outside the grid and therefore not of
       // interest.

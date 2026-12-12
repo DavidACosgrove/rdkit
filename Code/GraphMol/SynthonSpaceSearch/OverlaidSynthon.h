@@ -32,8 +32,8 @@ struct OverlaidSynthon {
                   unsigned int synthNum, unsigned int shpNum,
                   const std::array<unsigned int, MAX_CONNECTOR_NUM> &dAtoms,
                   const std::array<unsigned int, MAX_CONNECTOR_NUM> &aAtoms,
-                  unsigned int numDAtoms, double score,
-                  const RDGeom::Transform3D &xf);
+                  const std::array<unsigned int, MAX_CONNECTOR_NUM> &isoNums,
+                  double score, const RDGeom::Transform3D &xf);
   OverlaidSynthon(const OverlaidSynthon &other) = delete;
   OverlaidSynthon(OverlaidSynthon &&) = delete;
   OverlaidSynthon &operator=(const OverlaidSynthon &) = delete;
@@ -45,12 +45,14 @@ struct OverlaidSynthon {
   // synthon came from in this reaction.
   unsigned int synthonNum;  // The number of this synthon in the synthon set.
   unsigned int shapeNum;
+  // The number of dummy atoms is held by synthon->numDummies
   std::array<unsigned int, MAX_CONNECTOR_NUM>
       dummyAtoms;  // The indices of the dummy atoms in the synthon shape
   std::array<unsigned int, MAX_CONNECTOR_NUM>
+      dummyIsotopeNums;  // The isotope numbers of the dummy atoms
+  std::array<unsigned int, MAX_CONNECTOR_NUM>
       attachAtoms;  // The indices of the atoms that the dummy atoms are
   // attached to
-  unsigned int numDummyAtoms{0};  // The number of dummy atoms in the synthon.
   // We are allowing for a maximum of MAX_CONNECTOR_NUM.
   std::array<double, 3 * MAX_CONNECTOR_NUM> dummyCoords;
   std::array<double, 3 * MAX_CONNECTOR_NUM> attachCoords;

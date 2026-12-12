@@ -30,6 +30,7 @@ namespace SynthonSpaceSearch {
 //   RDGeom::Transform3D xform;
 // };
 
+constexpr double tolerance = 0.44;  // 2/3 A, squared.
 SynthonSpaceShapeSearcher2::SynthonSpaceShapeSearcher2(
     const ROMol &query, const SynthonSpaceSearchParams &params,
     SynthonSpace *space)
@@ -39,12 +40,15 @@ namespace {
 void findDummyAtoms(const GaussianShape::ShapeInput &shape,
                     std::array<unsigned int, 4> &dummyAtomNums,
                     unsigned int &numDummyAtoms,
+                    std::array<unsigned int, 4> &dummyIsotopeNums,
                     std::array<unsigned int, 4> &dummyAttachAtoms) {
   auto shapeMol = shape.shapeToMol();
   numDummyAtoms = 0;
   for (const auto &atom : shapeMol->atoms()) {
     if (atom->getAtomicNum() == 0) {
       dummyAtomNums[numDummyAtoms] = atom->getIdx();
+      dummyIsotopeNums[numDummyAtoms] = atom->getIsotope();
+      std::cout << "isotope num : " << atom->getIsotope() << std::endl;
       for (const auto nbr : shapeMol->atomNeighbors(atom)) {
         // There should only be 1 neighbour
         dummyAttachAtoms[numDummyAtoms] = nbr->getIdx();
@@ -66,14 +70,15 @@ double meanSquareDistance(const details::OverlaidSynthon &ov1,
   const auto &kaCds = ov1.attachCoords.data();
   const auto &ldCds = ov2.dummyCoords.data();
   const auto &laCds = ov2.attachCoords.data();
-  for (unsigned int m = 0, n = 0; m < ov1.numDummyAtoms; ++m, n += 3) {
+  for (unsigned int m = 0, n = 0; m < ov1.synthon->getNumDummies();
+       ++m, n += 3) {
     sqDist += squareDist(ldCds + n, kdCds + n);
     sqDist += squareDist(laCds + n, kaCds + n);
   }
   const auto &dCent = ov1.centroid.data();
   const auto &lCent = ov2.centroid.data();
   sqDist += squareDist(dCent, lCent);
-  sqDist /= static_cast<double>(1 + 2 * ov1.numDummyAtoms);
+  sqDist /= static_cast<double>(1 + 2 * ov1.synthon->getNumDummies());
   return sqDist;
 }
 
@@ -115,7 +120,7 @@ void pruneOverlaidSynthons(
   std::ranges::sort(allOvDetails, [](const auto &a, const auto &b) -> bool {
     return a->score > b->score;
   });
-  auto dummyClusters = clusterOverlayDummyAtoms(allOvDetails, 0.44);
+  auto dummyClusters = clusterOverlayDummyAtoms(allOvDetails, tolerance);
   std::vector<std::unique_ptr<details::OverlaidSynthon>> tmpAllOvDetails;
   for (const auto &cluster : dummyClusters) {
     tmpAllOvDetails.emplace_back(std::move(allOvDetails[cluster.front()]));
@@ -125,21 +130,116 @@ void pruneOverlaidSynthons(
 
 void addOverlaidSynthonsToGrids(
     std::vector<std::unique_ptr<details::OverlaidSynthon>> &allOvDetails,
-    details::OverlaidSynthonsGrid &dummyGrid,
-    details::OverlaidSynthonsGrid &attachGrid) {
-  int ii = 0;
+    details::OverlaidSynthonsGrid &dummyGrid) {
   for (const auto &od : allOvDetails) {
-    dummyGrid.addSynthon(od.get(), details::GridType::Dummy);
-    attachGrid.addSynthon(od.get(), details::GridType::Attach);
-    ++ii;
-    // if (ii == 2) {
-    //   break;
-    // }
+    dummyGrid.addSynthon(od.get());
   }
 }
 
-void buildHits(details::OverlaidSynthonsGrid &dummyGrid,
-               details::OverlaidSynthonsGrid &attachGrid) {
+// Returns an empty pointer if there isn't a valid hit in possHitSynths.
+std::unique_ptr<ROMol> buildPossibleHit(
+    const std::vector<const details::OverlaidSynthon *> &possHitSynths,
+    const SynthonSpaceSearchParams &params) {
+  std::vector<std::unique_ptr<ROMol>> prodBits;
+  std::vector<const ROMol *> prodBitsPtrs;
+  for (const auto &possSynth : possHitSynths) {
+    auto synthMol = possSynth->getOverlaidSynthonMol();
+    prodBitsPtrs.emplace_back(synthMol.get());
+    prodBits.emplace_back(std::move(synthMol));
+  }
+  auto prod =
+      details::buildProduct3D(prodBitsPtrs, params.randomSeed, params.timeOut);
+  std::cout << "Product : " << MolToCXSmiles(*prod) << std::endl;
+  return prod;
+  // Not all dummy atom positions will necessarily have been checked, e.g.
+  // in multi-dentate synthons in rings.
+}
+
+// Expand the possible hits in possHitSynths
+void buildHitsFromSynthons(
+    std::vector<const details::OverlaidSynthon *> &possHitSynths,
+    const details::OverlaidSynthonsGrid &dummyGrid, size_t numSynthonSets,
+    const SynthonSpaceSearchParams &params) {
+  std::cout << "Building from " << possHitSynths.size() << std::endl;
+  const auto &ovSynth = *possHitSynths.back();
+  for (const auto &ov : possHitSynths) {
+    std::cout << "  Synthon : " << ov->synthonSetNum << " : " << ov->synthonNum
+              << " : " << ov->synthon->getNumDummies() << " : " << ov->score
+              << " :: " << ovSynth.dummyCoords[0] << ", " << ov->dummyCoords[1]
+              << ", " << ov->dummyCoords[2]
+              << " :: " << MolToCXSmiles(*ov->getOverlaidSynthonMol())
+              << std::endl;
+  }
+  boost::dynamic_bitset<> doneSynthSets(MAX_CONNECTOR_NUM + 1);
+  for (const auto &ov : possHitSynths) {
+    doneSynthSets.set(ov->synthonSetNum);
+  }
+
+  for (unsigned int i = 0; i < ovSynth.synthon->getNumDummies(); ++i) {
+    const auto *attachAtCds = ovSynth.attachCoords.data() + 3 * i;
+    // std::cout << "attachAtCds : " << attachAtCds[3 * i] << ", "
+    // << attachAtCds[3 * i + 1] << ", " << attachAtCds[3 * i + 2]
+    // << std::endl;
+    // std::cout << "grid origin : " << dummyGrid.getGridPointLoc(0)[0] << ", "
+    // << dummyGrid.getGridPointLoc(0)[1] << ", "
+    // << dummyGrid.getGridPointLoc(0)[2] << std::endl;
+    // const auto gs = dummyGrid.getGridSize() - 1;
+    // std::cout << "grid corner : " << dummyGrid.getGridPointLoc(gs)[0] << ", "
+    // << dummyGrid.getGridPointLoc(gs)[1] << ", "
+    // << dummyGrid.getGridPointLoc(gs)[2] << std::endl;
+
+    const auto isotopeNum = ovSynth.dummyIsotopeNums[i];
+    const auto attachGridPt = dummyGrid.getGridPointIndex(attachAtCds);
+    if (attachGridPt == -1) {
+      std::cout << "AWOOGA : " << attachGridPt << std::endl;
+      continue;
+    }
+    std::cout << "ovSynth dummy " << i << " of "
+              << ovSynth.synthon->getNumDummies() << " :: " << isotopeNum
+              << std::endl;
+    unsigned int ax, ay, az;
+    dummyGrid.getGridIndices(attachGridPt, ax, ay, az);
+    std::cout << "attach grid point : " << attachGridPt << " => " << ax << ", "
+              << ay << ", " << az << std::endl;
+    const auto &attachSynths = dummyGrid.getGridPointContents(attachGridPt, 1);
+    if (attachSynths.size()) {
+      for (const auto &attSynths : attachSynths) {
+        for (const auto &attachSynth : *attSynths) {
+          if (!doneSynthSets[attachSynth->synthonSetNum]) {
+            std::vector<const details::OverlaidSynthon *> nextPossHitSynths(
+                possHitSynths);
+            for (unsigned int j = 0; j < attachSynth->synthon->getNumDummies();
+                 ++j) {
+              if (attachSynth->dummyIsotopeNums[j] == isotopeNum) {
+                if (squareDist(ovSynth.dummyCoords.data() + 3 * i,
+                               attachSynth->attachCoords.data() + 3 * j) <
+                        tolerance &&
+                    squareDist(ovSynth.attachCoords.data() + 3 * i,
+                               attachSynth->dummyCoords.data() + 3 * j) <
+                        tolerance) {
+                  if (std::ranges::find(nextPossHitSynths, attachSynth) ==
+                      nextPossHitSynths.end()) {
+                    nextPossHitSynths.push_back(attachSynth);
+                  }
+                }
+              }
+            }
+            if (nextPossHitSynths.size() == numSynthonSets) {
+              auto prod = buildPossibleHit(nextPossHitSynths, params);
+            } else if (nextPossHitSynths.size() > possHitSynths.size()) {
+              std::cout << "Recurse buildHitsFromSynthon" << std::endl;
+              buildHitsFromSynthons(nextPossHitSynths, dummyGrid,
+                                    numSynthonSets, params);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+void buildHits(details::OverlaidSynthonsGrid &dummyGrid, size_t numSynthonSets,
+               const SynthonSpaceSearchParams &params) {
   // For every grid point in the dummyGrid.  If there are synthons
   // at that point
   //   For each synthon in set number 0
@@ -164,182 +264,51 @@ void buildHits(details::OverlaidSynthonsGrid &dummyGrid,
     for (size_t j = 0; j < synths0->size(); ++j) {
       const auto synth = (*synths0)[j];
       if (synth->synthonSetNum == 0) {
-        std::cout << "  Synthon " << j << " : " << synth->synthonSetNum << " : "
-                  << synth->synthonNum << " : " << synth->numDummyAtoms << " : "
-                  << " :: " << synth->dummyCoords[0] << ", "
-                  << synth->dummyCoords[1] << ", " << synth->dummyCoords[2]
-                  << " :: " << MolToCXSmiles(*synth->getOverlaidSynthonMol())
-                  << std::endl;
-        for (unsigned int k = 0; k < synth->numDummyAtoms; ++k) {
-          const auto *attachAtCds = synth->attachCoords.data() + 3 * k;
-          const auto attachGridPt = dummyGrid.getGridPointIndex(attachAtCds);
-          std::cout << "attachGrid Pt : " << attachGridPt << " at "
-                    << attachAtCds[0] << ", " << attachAtCds[1] << ", "
-                    << attachAtCds[2] << " dist from dummy : "
-                    << squareDist(dCds.data(), attachAtCds) << std::endl;
-          unsigned int ax, ay, az;
-          dummyGrid.getGridIndices(attachGridPt, ax, ay, az);
-          std::cout << "attach grid point : " << attachGridPt << " => " << ax
-                    << ", " << ay << ", " << az << std::endl;
-          const auto &attachSynths =
-              dummyGrid.getGridPointContents(attachGridPt, 1);
-          if (attachSynths.size()) {
-            std::cout << " got " << attachSynths.size()
-                      << " possible attachment sets" << std::endl;
-            int iii = 0;
-            for (const auto &attSynths : attachSynths) {
-              for (const auto &attachSynth : *attSynths) {
-                if (attachSynth->synthonSetNum == 1) {
-                  // std::cout
-                  //     << MolToCXSmiles(*attachSynth->getOverlaidSynthonMol())
-                  //     << std::endl;
-                  if (squareDist(synth->dummyCoords.data(),
-                                 attachSynth->attachCoords.data()) < 0.25 &&
-                      squareDist(synth->attachCoords.data(),
-                                 attachSynth->dummyCoords.data()) < 0.25) {
-                    std::cout << iii << " : " << attSynths->size()
-                              << "  COULD be "
-                              << attachSynth->synthon->getSmiles() << " :: "
-                              << squareDist(synth->dummyCoords.data(),
-                                            attachSynth->attachCoords.data())
-                              << " and "
-                              << squareDist(synth->attachCoords.data(),
-                                            attachSynth->dummyCoords.data())
-                              << std::endl;
-                    std::cout
-                        << MolToCXSmiles(*synth->getOverlaidSynthonMol())
-                        << std::endl
-                        << MolToCXSmiles(*attachSynth->getOverlaidSynthonMol())
-                        << std::endl
-                        << std::endl;
-                    std::vector<const ROMol *> prodBits;
-                    prodBits.push_back(synth->getOverlaidSynthonMol().get());
-                    prodBits.push_back(
-                        attachSynth->getOverlaidSynthonMol().get());
-                    std::cout << prodBits.size() << " : " << prodBits.front()
-                              << " : " << prodBits.back() << std::endl;
-                    std::cout << MolToCXSmiles(*prodBits.front()) << std::endl;
-                    std::cout << MolToCXSmiles(*prodBits.back()) << std::endl;
-                    auto prod = details::buildProduct(prodBits);
-                    std::cout << "Product : " << MolToCXSmiles(*prod)
-                              << std::endl;
-                  }
-                }
-              }
-              ++iii;
-            }
-          }
-        }
+        std::vector<const details::OverlaidSynthon *> possSynthHit(1, synth);
+        buildHitsFromSynthons(possSynthHit, dummyGrid, numSynthonSets, params);
       }
     }
   }
-
-#if 0
-  for (std::uint64_t i = 0; i < dummyGrid.getGridSize(); ++i) {
-    const auto &synths = dummyGrid.getGridPointContents(i);
-    if (!synths) {
-      continue;
-    }
-    unsigned int ix, iy, iz;
-    attachGrid.getGridIndices(i, ix, iy, iz);
-
-    const auto dCds = dummyGrid.getGridPointLoc(i);
-    std::cout << "Dummy point " << i << " : " << ix << ", " << iy << ", " << iz
-              << " has " << synths->size() << " synthons : " << dCds[0] << ", "
-              << dCds[1] << ", " << dCds[2] << std::endl;
-    for (size_t j = 0; j < synths->size(); ++j) {
-      const auto synth = (*synths)[j];
-      if (synth->synthonSetNum == 0) {
-        std::cout << "  Synthon " << j << " : " << synth->synthonSetNum << " : "
-                  << synth->synthonNum << " : " << synth->numDummyAtoms << " : "
-                  << " :: " << synth->dummyCoords[0] << ", "
-                  << synth->dummyCoords[1] << ", " << synth->dummyCoords[2]
-                  << " :: " << MolToCXSmiles(*synth->getOverlaidSynthonMol())
-                  << std::endl;
-        std::cout << "sqDist : "
-                  << squareDist(dCds.data(), synth->dummyCoords.data())
-                  << std::endl;
-        for (unsigned int k = 0; k < synth->numDummyAtoms; ++k) {
-          const auto *attachAtCds = synth->attachCoords.data() + 3 * k;
-          const auto attachGridPt = attachGrid.getGridPointIndex(attachAtCds);
-          std::cout << "attachGrid Pt : " << attachGridPt << " at "
-                    << attachAtCds[0] << ", " << attachAtCds[1] << ", "
-                    << attachAtCds << " dist from dummy : "
-                    << squareDist(dCds.data(), attachAtCds) << std::endl;
-          unsigned int ax, ay, az;
-          attachGrid.getGridIndices(attachGridPt, ax, ay, az);
-          std::cout << "attach grid point : " << attachGridPt << " => " << ax
-                    << ", " << ay << ", " << az << std::endl;
-          const auto &attachSynths =
-              dummyGrid.getGridPointContents(attachGridPt, 2);
-          if (attachSynths.size()) {
-            std::cout << " got " << attachSynths.size()
-                      << " possible attachment sets" << std::endl;
-          }
-          for (const auto &attachSynths : attachSynths) {
-            for (const auto &attachSynth : *attachSynths) {
-              if (attachSynth->synthonSetNum == 1) {
-                std::cout << MolToCXSmiles(
-                                 *attachSynth->getOverlaidSynthonMol())
-                          << std::endl;
-                if (squareDist(synth->dummyCoords.data(),
-                               attachSynth->attachCoords.data()) < 1.0 &&
-                    squareDist(synth->attachCoords.data(),
-                               attachSynth->dummyCoords.data()) < 1.0) {
-                  std::cout << "  COULD be "
-                            << attachSynth->synthon->getSmiles() << " :: "
-                            << squareDist(synth->dummyCoords.data(),
-                                          attachSynth->attachCoords.data())
-                            << " and "
-                            << squareDist(synth->attachCoords.data(),
-                                          attachSynth->dummyCoords.data())
-                            << std::endl;
-                  std::cout
-                      << MolToCXSmiles(*synth->getOverlaidSynthonMol())
-                      << std::endl
-                      << MolToCXSmiles(*attachSynth->getOverlaidSynthonMol())
-                      << std::endl;
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-#endif
 }
 
 void processReaction(const std::shared_ptr<SynthonSet> &reaction,
-                     const std::unique_ptr<SynthonShapeInput> &queryShape) {
+                     const std::unique_ptr<SynthonShapeInput> &queryShape,
+                     const SynthonSpaceSearchParams &params) {
   GaussianShape::ShapeOverlayOptions ovOpts;
   ovOpts.startMode = GaussianShape::StartMode::ROTATE_45_FRAGMENT;
   ovOpts.optimMode = GaussianShape::OptimMode::SHAPE_PLUS_COLOR;
   ovOpts.simAlpha = 0.05;
   ovOpts.simBeta = 0.95;
 
-  // Two grids that will store the OverlaidSynthon objects, with the
-  // OverlaidSynthons being at the grid point nearest their dummy atom and
-  // attachment atoms.  The same OverlaidSynthon object may appear more than
+  // Grid that will store the OverlaidSynthon objects, with the
+  // OverlaidSynthons being at the grid point nearest their dummy atom.
+  // The same OverlaidSynthon object may appear more than
   // once in a grid if there is more than one dummy atom.
-  std::cout << "Making grids for "
+  std::cout << "Making grid for "
             << MolToSmiles(*queryShape->getShapes().shapeToMol()) << std::endl;
   details::OverlaidSynthonsGrid dummyGrid(queryShape->getShapes(), 0.5);
-  details::OverlaidSynthonsGrid attachGrid(queryShape->getShapes(), 0.5);
 
   std::array<unsigned int, MAX_CONNECTOR_NUM> dummyAtomNums;
+  std::array<unsigned int, MAX_CONNECTOR_NUM> dummyIsotopeNums;
   unsigned int numDummyAtoms = 0;
   std::array<unsigned int, MAX_CONNECTOR_NUM> dummyAttachAtoms;
 
   std::vector<std::unique_ptr<details::OverlaidSynthon>> allOvDetails;
+  auto numSynthonSets = reaction->getSynthons().size();
+  std::cout << "Synthon connectors : " << numSynthonSets << " :: ";
+  for (const auto &scp : reaction->getSynthonConnectorPatterns()) {
+    std::cout << scp << " : ";
+  }
+  std::cout << std::endl;
 
-  for (size_t i = 0; i < reaction->getSynthons().size(); ++i) {
+  for (size_t i = 0; i < numSynthonSets; ++i) {
     const auto synthonSet = reaction->getSynthons()[i];
     for (size_t m = 0; m < synthonSet.size(); ++m) {
       const auto &[synthonName, synthon] = synthonSet[m];
-      // if (synthonName != "1-2" && synthonName != "2-1") {
-      //   continue;
-      // }
+      if (synthonName != "1-1" && synthonName != "2-1" &&
+          synthonName != "3-1") {
+        continue;
+      }
       std::cout << "doing " << i << " : " << synthonName << " : "
                 << synthon->getSmiles() << std::endl;
       auto synthShapes = synthon->getShapes().get();
@@ -347,7 +316,7 @@ void processReaction(const std::shared_ptr<SynthonSet> &reaction,
       std::vector<std::unique_ptr<details::OverlaidSynthon>> theseOvDetails;
 
       findDummyAtoms(synthShapeCp, dummyAtomNums, numDummyAtoms,
-                     dummyAttachAtoms);
+                     dummyIsotopeNums, dummyAttachAtoms);
       std::cout << "num dummy atoms : " << numDummyAtoms << std::endl;
       for (unsigned int j = 0; j < synthShapeCp.getNumShapes(); ++j) {
         synthShapeCp.setActiveShape(j);
@@ -357,26 +326,29 @@ void processReaction(const std::shared_ptr<SynthonSet> &reaction,
         std::vector<std::pair<double, RDGeom::Transform3D>> allOvs;
         (void)GaussianShape::AlignShape(queryShape->getShapes(), synthShapeCp,
                                         &xform, ovOpts, &allOvs);
-        for (size_t k = 0; k < allOvs.size(); ++k) {
+        for (auto &allOv : allOvs) {
           auto thisOv = std::make_unique<details::OverlaidSynthon>(
-              synthon, i, m, j, dummyAtomNums, dummyAttachAtoms, numDummyAtoms,
-              allOvs[k].first, allOvs[k].second);
+              synthon, i, m, j, dummyAtomNums, dummyAttachAtoms,
+              dummyIsotopeNums, allOv.first, allOv.second);
           theseOvDetails.emplace_back(std::move(thisOv));
         }
       }
       pruneOverlaidSynthons(theseOvDetails);
       for (const auto &od : theseOvDetails) {
-        std::cout << "r\"" << MolToCXSmiles(*od->getOverlaidSynthonMol())
-                  << "\"," << std::endl;
+        std::cout << od->synthonSetNum << " : " << "r\""
+                  << MolToCXSmiles(*od->getOverlaidSynthonMol()) << "\","
+                  << std::endl;
       }
-      addOverlaidSynthonsToGrids(theseOvDetails, dummyGrid, attachGrid);
+      std::cout << "Adding to grid" << std::endl;
+      addOverlaidSynthonsToGrids(theseOvDetails, dummyGrid);
+      std::cout << "added" << std::endl;
       allOvDetails.insert(allOvDetails.end(),
                           std::make_move_iterator(theseOvDetails.begin()),
                           std::make_move_iterator(theseOvDetails.end()));
     }
   }
 
-  buildHits(dummyGrid, attachGrid);
+  buildHits(dummyGrid, numSynthonSets, params);
 }
 
 }  // namespace
@@ -390,7 +362,7 @@ SearchResults SynthonSpaceShapeSearcher2::search(ThreadMode threadMode) {
   for (const auto &reactionName : reactionNames) {
     std::cout << "doing " << reactionName << std::endl;
     const auto &reaction = getSpace()->getReaction(reactionName);
-    processReaction(reaction, dp_queryShape);
+    processReaction(reaction, dp_queryShape, getParams());
   }
   SearchResults results;
   return results;

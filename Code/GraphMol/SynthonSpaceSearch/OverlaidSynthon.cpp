@@ -21,20 +21,21 @@ OverlaidSynthon::OverlaidSynthon(
     unsigned int shpNum,
     const std::array<unsigned int, MAX_CONNECTOR_NUM> &dAtoms,
     const std::array<unsigned int, MAX_CONNECTOR_NUM> &aAtoms,
-    unsigned int numDAtoms, double score, const RDGeom::Transform3D &xf)
+    const std::array<unsigned int, MAX_CONNECTOR_NUM> &isoNums, double score,
+    const RDGeom::Transform3D &xf)
     : synthon(synth),
       synthonSetNum(synthSetNum),
       synthonNum(synthNum),
       shapeNum(shpNum),
       dummyAtoms(dAtoms),
+      dummyIsotopeNums(isoNums),
       attachAtoms(aAtoms),
-      numDummyAtoms(numDAtoms),
       score(score),
       xform(xf) {
   std::array<double, 3 * MAX_CONNECTOR_NUM> tmpDummyCoords1;
   std::array<double, 3 * MAX_CONNECTOR_NUM> tmpAttachCoords1;
   const auto &shapeCoords = synth->getShapes()->getShapes().getCoords(shapeNum);
-  for (unsigned int l = 0; l < numDummyAtoms; ++l) {
+  for (unsigned int l = 0; l < synthon->getNumDummies(); ++l) {
     const unsigned int dNum = 3 * dummyAtoms[l];
     tmpDummyCoords1[3 * l] = shapeCoords[dNum];
     tmpDummyCoords1[3 * l + 1] = shapeCoords[dNum + 1];
@@ -44,10 +45,12 @@ OverlaidSynthon::OverlaidSynthon(
     tmpAttachCoords1[3 * l + 1] = shapeCoords[aNum + 1];
     tmpAttachCoords1[3 * l + 2] = shapeCoords[aNum + 2];
   }
-  GaussianShape::applyTransformToShape(
-      tmpDummyCoords1.data(), dummyCoords.data(), numDummyAtoms, xform);
-  GaussianShape::applyTransformToShape(
-      tmpAttachCoords1.data(), attachCoords.data(), numDummyAtoms, xform);
+  GaussianShape::applyTransformToShape(tmpDummyCoords1.data(),
+                                       dummyCoords.data(),
+                                       synthon->getNumDummies(), xform);
+  GaussianShape::applyTransformToShape(tmpAttachCoords1.data(),
+                                       attachCoords.data(),
+                                       synthon->getNumDummies(), xform);
   std::array<double, 3> tmpCentroid{0.0, 0.0, 0.0};
   for (unsigned int l = 0;
        l < 3 * synth->getShapes()->getShapes().getNumAtoms(); l += 3) {

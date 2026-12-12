@@ -28,11 +28,6 @@ class ShapeInput;
 namespace details {
 struct OverlaidSynthon;
 
-enum class GridType : unsigned char {
-  Attach,
-  Dummy
-};
-
 class OverlaidSynthonsGrid {
  public:
   OverlaidSynthonsGrid() = delete;
@@ -72,7 +67,7 @@ class OverlaidSynthonsGrid {
                             unsigned int zi) const;
 
   // Add the overlaid synthon to the grid.
-  void addSynthon(const OverlaidSynthon *ovSynth, const GridType gridType);
+  void addSynthon(const OverlaidSynthon *ovSynth);
 
  private:
   unsigned int d_numX, d_numY, d_numZ;
