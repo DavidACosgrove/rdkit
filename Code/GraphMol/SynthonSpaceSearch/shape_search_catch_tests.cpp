@@ -726,8 +726,11 @@ TEST_CASE("ShapeSearch2 Triazole") {
   params.timeOut = 0;
   params.randomSeed = 0xdac;
   params.bestHit = true;
+  params.shapeOverlayOptions.optimMode =
+      GaussianShape::OptimMode::SHAPE_PLUS_COLOR_SCORE;
 
-  std::vector<double> expScores{0.9, 0.9, 0.85, 0.85, 0.8, 0.8, 0.8, 0.8};
+  // With ETKDGv4 there are only 6 hits, not the 8 that ETKDGv3 returns.
+  std::vector<double> expScores{0.9, 0.85, 0.85, 0.8, 0.8, 0.8};
   std::vector<std::string> expNames{
       "1-1;2-1;3-1;triazole-1", "1-1;2-2;3-1;triazole-1",
       "1-1;2-1;3-2;triazole-1", "1-1;2-2;3-2;triazole-1",
@@ -735,7 +738,7 @@ TEST_CASE("ShapeSearch2 Triazole") {
       "1-2;2-2;3-1;triazole-1", "1-2;2-2;3-2;triazole-1"};
 
   auto results = synthonspace.shapeSearch2(*queryMol, params);
-  CHECK(results.getHitMolecules().size() == 8);
+  CHECK(results.getHitMolecules().size() == 6);
   unsigned int j = 0;
   for (const auto &mol : results.getHitMolecules()) {
     // Different machine/compiler combinations give slightly different results
@@ -743,7 +746,7 @@ TEST_CASE("ShapeSearch2 Triazole") {
     std::cout << j << " : " << mol->getName() << " : "
               << mol->getProp<double>("Similarity") << std::endl;
     CHECK(mol->getProp<double>("Similarity") > expScores[j]);
-    // CHECK(std::ranges::find(expNames, mol->getName()) != expNames.end());
+    CHECK(std::ranges::find(expNames, mol->getName()) != expNames.end());
     if (std::ranges::find(expNames, mol->getName()) == expNames.end()) {
       std::cout << mol->getName() << " not found" << std::endl;
     }

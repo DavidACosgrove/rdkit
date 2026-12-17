@@ -16,6 +16,8 @@
 #ifndef RDKIT_SYNTHONSPACESHAPESEARCHER2_H
 #define RDKIT_SYNTHONSPACESHAPESEARCHER2_H
 
+#include <boost/container/small_vector.hpp>
+
 #include "RDGeneral/export.h"
 #include "GraphMol/SynthonSpaceSearch/SynthonShapeInput.h"
 #include "GraphMol/SynthonSpaceSearch/SynthonSpaceShapeSearcher.h"
@@ -23,18 +25,28 @@
 
 namespace RDKit {
 namespace SynthonSpaceSearch {
-
+namespace details {
+struct OverlaidSynthon;
+}
 struct PossibleHit {
-  PossibleHit(std::vector<std::unique_ptr<ROMol>> &&mBits, std::string mName,
-              double sc, const std::string *rId,
+  PossibleHit(boost::container::small_vector<std::unique_ptr<ROMol>,
+                                             MAX_CONNECTOR_NUM> &&mBits,
+              boost::container::small_vector<const details::OverlaidSynthon *,
+                                             MAX_CONNECTOR_NUM> &ovSynths,
+              std::string mName, double sc, const std::string *rId,
               std::vector<const std::string *> &sNames)
       : molBits(std::move(mBits)),
+        ovSynthons(ovSynths),
         molName(mName),
         score(sc),
         reactionId(rId),
         synthonNames(sNames) {}
 
-  std::vector<std::unique_ptr<ROMol>> molBits;
+  boost::container::small_vector<std::unique_ptr<ROMol>, MAX_CONNECTOR_NUM>
+      molBits;
+  boost::container::small_vector<const details::OverlaidSynthon *,
+                                 MAX_CONNECTOR_NUM>
+      ovSynthons;
   std::string molName;
   double score;
   const std::string *reactionId;

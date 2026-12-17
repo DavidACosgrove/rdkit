@@ -87,11 +87,28 @@ class SynthonSpaceShapeSearcher : public SynthonSpaceSearcher {
   // The synthon may not match a fragment, in which case there is no
   // good way of lining it up on the query.  Also, molzip lines the
   // fragments up using the bond vectors to the dummy atoms, but this
-  // fails if it's building a ring.  The product geometry should be
+  // can fail if it's building a ring especially if the fragment is
+  // flipped by 180 degrees from where it should be, so the dummy
+  // atoms don't match.  The product geometry should be
   // checked for bad bond lengths.
   std::unique_ptr<ROMol> buildHit(
       const SynthonSpaceHitSet *hitset, const std::vector<size_t> &synthNums,
       std::vector<const std::string *> &synthNames) const override;
+
+  // Take the initial hit, product of buildHit, and overlay and score it
+  // as is.  Returns true if it's passed all the checks and could be
+  // a valid hit.
+  bool scoreInitialHit(ROMol &hit, const std::string &rxnId,
+                       const std::vector<const std::string *> &synthNames,
+                       std::array<double, 3> &scores,
+                       std::unique_ptr<ROMol> &scoredHit);
+
+  // This does a conformational expansion on hit and leaves it in the
+  // best scoring overlay.  Returns true if the hit is a good one, passing
+  // all checks.
+  bool bestScoreAllConfs(ROMol &hit, const std::string &rxnId,
+                         const std::vector<const std::string *> &synthNames,
+                         double &bestSim);
 
  private:
   // Shape for the query - only ever 1 conformer.

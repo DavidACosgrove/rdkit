@@ -1144,29 +1144,10 @@ bool SynthonSpaceShapeSearcher::verifyHit(
   std::cout << rxnId << std::endl;
   std::array<double, 3> initScores{-1.0, -1.0, -1.0};
   std::unique_ptr<ROMol> initHit;
-  if (hit.getNumConformers()) {
-    initScores = GaussianShape::AlignMolecule(
-        getQueryShape()->getShapes(), hit, GaussianShape::ShapeInputOptions(),
-        nullptr, getParams().shapeOverlayOptions);
-    std::cout << "init scores : " << initScores[0] << ", " << initScores[0]
-              << ", " << initScores[2] << std::endl;
-    double excludedVol{-1.0}, meanExcludedVol{-1.0};
-    if (checkExcludedVols(hit, getParams(), excludedVol, meanExcludedVol)) {
-      // If the excluded vol is also ok, take this hit.  Otherwise, pass it
-      // through to conformation expansion to see if it wins there.
-      finaliseHit(hit, initScores, rxnId, synthNames, getParams(), excludedVol,
-                  meanExcludedVol);
-      if (!getParams().bestHit && checkBondLengths(hit) &&
-          initScores[0] >= getParams().similarityCutoff) {
-        updateBestHitSoFar(hit, initScores[0]);
-        return true;
-      }
-      if (initScores[0] >= getParams().similarityCutoff) {
-        initHit.reset(new ROMol(hit));
-      }
-    } else {
-      initScores[0] = -1.0;  // To flag it as a bad hit.
-    }
+  bool initScoreOk =
+      scoreInitialHit(hit, rxnId, synthNames, initScores, initHit);
+  if (initScoreOk && !getParams().bestHit) {
+    return true;
   }
   if (initHit) {
     std::cout << "trying for something better for " << initHit->getName()
@@ -1175,67 +1156,8 @@ bool SynthonSpaceShapeSearcher::verifyHit(
     std::cout << "trying for something better - raw thing was below cutoff "
               << std::endl;
   }
-  // If the run is multi-threaded, this will already be running
-  // on the maximum number of threads, so do the embedding on
-  // a single thread.
-  auto dgParams = DGeomHelpers::ETKDGv3;
-  dgParams.pruneRmsThresh = getParams().confRMSThreshold;
-  dgParams.randomSeed = getParams().randomSeed;
-  dgParams.timeout = getParams().timeOut;
-  UserConfGenerator userConf = getParams().userConformerGenerator;
-  auto hitConfs = details::generateIsomerConformers(
-      hit, getParams().numConformers, true, getParams().stereoEnumOpts,
-      dgParams, userConf);
-  bool foundHit = false;
-  // Prefer a hit from a generated conf rather than the initial hit
-  // which might have iffy bond lengths because it's the output from molzip.
   double bestSim = getParams().similarityCutoff;
-  GaussianShape::ShapeInputOptions opts;
-  GaussianShape::ShapeOverlayOptions overlayOptions =
-      getParams().shapeOverlayOptions;
-  // Don't prune the hit shapes, it just wastes time.
-  opts.shapePruneThreshold = -1.0;
-  RDGeom::Transform3D xform;
-  for (auto &isomer : hitConfs) {
-    GaussianShape::ShapeInput isomerShapes(*isomer, -1, opts, overlayOptions);
-    RDGeom::Transform3D bestXform;
-    // Do all the shapes one by one rather than via bestSimilarity because
-    // excluded volumes might be too high for the best scoring overlay, but
-    // there might be an acceptable one with a lower score.
-    for (unsigned int shapeNum = 0; shapeNum < isomerShapes.getNumShapes();
-         shapeNum++) {
-      double excludedVol{-1.0}, meanExcludedVol{-1.0};
-      bool finalisedHit = false;
-      isomerShapes.setActiveShape(shapeNum);
-      auto thisScore = GaussianShape::AlignShape(
-          dp_queryShape->getShapes(), isomerShapes, &bestXform, overlayOptions);
-      if (thisScore[0] > getBestSimilaritySoFar()) {
-        if (!finaliseHit(isomerShapes, shapeNum, thisScore, rxnId, synthNames,
-                         hit, getParams(), excludedVol, meanExcludedVol)) {
-          // It failed excluded vols so don't use it.
-          continue;
-        }
-        finalisedHit = true;
-        updateBestHitSoFar(hit, thisScore[0]);
-      }
-      if (thisScore[0] >= bestSim &&
-          thisScore[0] > getParams().similarityCutoff) {
-        if (!finalisedHit) {
-          if (!finaliseHit(isomerShapes, shapeNum, thisScore, rxnId, synthNames,
-                           hit, getParams(), excludedVol, meanExcludedVol)) {
-            continue;
-          }
-        }
-        // If we're only interested in whether there's a shape match, and
-        // not in finding the best shape, we're done.
-        if (!getParams().bestHit) {
-          return true;
-        }
-        foundHit = true;
-        bestSim = thisScore[0];
-      }
-    }
-  }
+  bool foundHit = bestScoreAllConfs(hit, rxnId, synthNames, bestSim);
   std::cout << "bestSim = " << bestSim << std::endl;
   if (!foundHit && initHit && initScores[0] >= getParams().similarityCutoff) {
     // Stick with what we found at the start because the conformational
@@ -1303,6 +1225,109 @@ SynthonShapeInput *SynthonSpaceShapeSearcher::getFragShape(
     return it->second;
   }
   return nullptr;
+}
+
+bool SynthonSpaceShapeSearcher::scoreInitialHit(
+    ROMol &hit, const std::string &rxnId,
+    const std::vector<const std::string *> &synthNames,
+    std::array<double, 3> &scores, std::unique_ptr<ROMol> &scoredHit) {
+  if (hit.getNumConformers()) {
+    scores = GaussianShape::AlignMolecule(
+        getQueryShape()->getShapes(), hit, GaussianShape::ShapeInputOptions(),
+        nullptr, getParams().shapeOverlayOptions);
+    for (const auto &s : synthNames) {
+      std::cout << *s << ";";
+    }
+    std::cout << rxnId;
+    std::cout << " : init scores : " << scores[0] << ", " << scores[0] << ", "
+              << scores[2] << std::endl;
+    std::cout << MolToCXSmiles(hit) << std::endl;
+    double excludedVol{-1.0}, meanExcludedVol{-1.0};
+    if (checkExcludedVols(hit, getParams(), excludedVol, meanExcludedVol)) {
+      // If the excluded vol is also ok, take this hit.  Otherwise, pass it
+      // through to conformation expansion to see if it wins there.
+      finaliseHit(hit, scores, rxnId, synthNames, getParams(), excludedVol,
+                  meanExcludedVol);
+      if (!getParams().bestHit && checkBondLengths(hit) &&
+          scores[0] >= getParams().similarityCutoff) {
+        updateBestHitSoFar(hit, scores[0]);
+        return true;
+      }
+      if (scores[0] >= getParams().similarityCutoff) {
+        scoredHit.reset(new ROMol(hit));
+      }
+    } else {
+      scores[0] = -1.0;  // To flag it as a bad hit.
+      return false;
+    }
+  }
+  return false;
+}
+
+bool SynthonSpaceShapeSearcher::bestScoreAllConfs(
+    ROMol &hit, const std::string &rxnId,
+    const std::vector<const std::string *> &synthNames, double &bestSim) {
+  // If the run is multi-threaded, this will already be running
+  // on the maximum number of threads, so do the embedding on
+  // a single thread.
+  auto dgParams = DGeomHelpers::ETKDGv4;
+  dgParams.pruneRmsThresh = getParams().confRMSThreshold;
+  dgParams.randomSeed = getParams().randomSeed;
+  dgParams.timeout = getParams().timeOut;
+  UserConfGenerator userConf = getParams().userConformerGenerator;
+  auto hitConfs = details::generateIsomerConformers(
+      hit, getParams().numConformers, true, getParams().stereoEnumOpts,
+      dgParams, userConf);
+  bool foundHit = false;
+  // Prefer a hit from a generated conf rather than the initial hit
+  // which might have iffy bond lengths because it's the output from molzip.
+  GaussianShape::ShapeInputOptions opts;
+  GaussianShape::ShapeOverlayOptions overlayOptions =
+      getParams().shapeOverlayOptions;
+  // Don't prune the hit shapes, it just wastes time.
+  opts.shapePruneThreshold = -1.0;
+  RDGeom::Transform3D xform;
+  for (auto &isomer : hitConfs) {
+    GaussianShape::ShapeInput isomerShapes(*isomer, -1, opts, overlayOptions);
+    RDGeom::Transform3D bestXform;
+    // Do all the shapes one by one rather than via bestSimilarity because
+    // excluded volumes might be too high for the best scoring overlay, but
+    // there might be an acceptable one with a lower score.
+    for (unsigned int shapeNum = 0; shapeNum < isomerShapes.getNumShapes();
+         shapeNum++) {
+      double excludedVol{-1.0}, meanExcludedVol{-1.0};
+      bool finalisedHit = false;
+      isomerShapes.setActiveShape(shapeNum);
+      auto thisScore = GaussianShape::AlignShape(
+          dp_queryShape->getShapes(), isomerShapes, &bestXform, overlayOptions);
+      if (thisScore[0] > getBestSimilaritySoFar()) {
+        if (!finaliseHit(isomerShapes, shapeNum, thisScore, rxnId, synthNames,
+                         hit, getParams(), excludedVol, meanExcludedVol)) {
+          // It failed excluded vols so don't use it.
+          continue;
+        }
+        finalisedHit = true;
+        updateBestHitSoFar(hit, thisScore[0]);
+      }
+      if (thisScore[0] >= bestSim &&
+          thisScore[0] > getParams().similarityCutoff) {
+        if (!finalisedHit) {
+          if (!finaliseHit(isomerShapes, shapeNum, thisScore, rxnId, synthNames,
+                           hit, getParams(), excludedVol, meanExcludedVol)) {
+            continue;
+          }
+        }
+        // If we're only interested in whether there's a shape match, and
+        // not in finding the best shape, we're done.
+        if (!getParams().bestHit) {
+          return true;
+        }
+        foundHit = true;
+        bestSim = thisScore[0];
+      }
+    }
+  }
+  return foundHit;
 }
 
 }  // namespace RDKit::SynthonSpaceSearch
