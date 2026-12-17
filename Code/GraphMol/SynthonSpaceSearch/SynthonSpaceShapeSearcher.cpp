@@ -903,8 +903,8 @@ double SynthonSpaceShapeSearcher::approxSimilarity(
       featureVol += shapes->getShapes().getColorVolume(0);
     }
     approxSim = GaussianShape::maxScore(
-        maxVol, dp_queryShape->getShapes().getShapeVolume(0), featureVol,
-        dp_queryShape->getShapes().getColorVolume(0),
+        maxVol, getQueryShape()->getShapes().getShapeVolume(0), featureVol,
+        getQueryShape()->getShapes().getColorVolume(0),
         getParams().shapeOverlayOptions);
   }
   return approxSim;
@@ -1137,11 +1137,16 @@ bool checkBondLengths(const ROMol &mol) {
 bool SynthonSpaceShapeSearcher::verifyHit(
     ROMol &hit, const std::string &rxnId,
     const std::vector<const std::string *> &synthNames) {
+  std::cout << "verify hit for ";
+  for (const auto &s : synthNames) {
+    std::cout << *s << ";";
+  }
+  std::cout << rxnId << std::endl;
   std::array<double, 3> initScores{-1.0, -1.0, -1.0};
   std::unique_ptr<ROMol> initHit;
   if (hit.getNumConformers()) {
     initScores = GaussianShape::AlignMolecule(
-        dp_queryShape->getShapes(), hit, GaussianShape::ShapeInputOptions(),
+        getQueryShape()->getShapes(), hit, GaussianShape::ShapeInputOptions(),
         nullptr, getParams().shapeOverlayOptions);
     std::cout << "init scores : " << initScores[0] << ", " << initScores[0]
               << ", " << initScores[2] << std::endl;
@@ -1163,7 +1168,13 @@ bool SynthonSpaceShapeSearcher::verifyHit(
       initScores[0] = -1.0;  // To flag it as a bad hit.
     }
   }
-  std::cout << "trying for something better" << std::endl;
+  if (initHit) {
+    std::cout << "trying for something better for " << initHit->getName()
+              << std::endl;
+  } else {
+    std::cout << "trying for something better - raw thing was below cutoff "
+              << std::endl;
+  }
   // If the run is multi-threaded, this will already be running
   // on the maximum number of threads, so do the embedding on
   // a single thread.
@@ -1225,6 +1236,7 @@ bool SynthonSpaceShapeSearcher::verifyHit(
       }
     }
   }
+  std::cout << "bestSim = " << bestSim << std::endl;
   if (!foundHit && initHit && initScores[0] >= getParams().similarityCutoff) {
     // Stick with what we found at the start because the conformational
     // expansion didn't do any better.

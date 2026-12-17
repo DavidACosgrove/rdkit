@@ -17,8 +17,8 @@ namespace SynthonSpaceSearch {
 namespace details {
 
 OverlaidSynthon::OverlaidSynthon(
-    const Synthon *synth, unsigned int synthSetNum, unsigned int synthNum,
-    unsigned int shpNum,
+    const Synthon *synth,
+    unsigned int synthSetNum, unsigned int synthNum, unsigned int shpNum,
     const std::array<unsigned int, MAX_CONNECTOR_NUM> &dAtoms,
     const std::array<unsigned int, MAX_CONNECTOR_NUM> &aAtoms,
     const std::array<unsigned int, MAX_CONNECTOR_NUM> &isoNums, double score,

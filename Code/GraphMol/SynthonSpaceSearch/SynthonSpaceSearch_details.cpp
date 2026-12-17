@@ -907,10 +907,7 @@ std::unique_ptr<ROMol> buildProduct(
   MolzipParams mzparams;
   mzparams.label = MolzipLabel::Isotope;
   mzparams.alignCoordinates = true;
-  auto prodMol = std::make_unique<RWMol>(*synthons.front());
-  for (size_t i = 1; i < synthons.size(); ++i) {
-    prodMol->insertMol(*synthons[i]);
-  }
+  auto prodMol = mergeMols(synthons);
   std::unique_ptr<ROMol> zipProdMol;
   try {
     zipProdMol = molzip(*prodMol, mzparams);
@@ -923,11 +920,12 @@ std::unique_ptr<ROMol> buildProduct(
   return zipProdMol;
 }
 
-std::unique_ptr<ROMol> buildProduct3D(const std::vector<const ROMol *> &synthons,
-      int randomSeed, std::uint64_t timeOut) {
+std::unique_ptr<ROMol> buildProduct3D(
+    const std::vector<const ROMol *> &synthons, int randomSeed,
+    std::uint64_t timeOut) {
   auto prod = details::buildProduct(synthons);
   if (!prod) {
-      return prod;
+    return prod;
   }
 
   auto dgParams = DGeomHelpers::ETKDGv4;
@@ -956,7 +954,14 @@ std::unique_ptr<ROMol> buildProduct3D(const std::vector<const ROMol *> &synthons
   }
   prod.reset(MolOps::removeHs(*prod));
   return prod;
+}
 
+std::unique_ptr<ROMol> mergeMols(const std::vector<const ROMol *> &mols) {
+  auto prodMol = std::make_unique<RWMol>(*mols.front());
+  for (size_t i = 1; i < mols.size(); ++i) {
+    prodMol->insertMol(*mols[i]);
+  }
+  return prodMol;
 }
 
 std::map<std::string, std::vector<ROMol *>> mapFragsBySmiles(

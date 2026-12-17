@@ -18,13 +18,30 @@
 
 #include "RDGeneral/export.h"
 #include "GraphMol/SynthonSpaceSearch/SynthonShapeInput.h"
-#include "GraphMol/SynthonSpaceSearch/SynthonSpaceSearcher.h"
+#include "GraphMol/SynthonSpaceSearch/SynthonSpaceShapeSearcher.h"
 #include "GraphMol/SynthonSpaceSearch/SynthonSpaceSearchHelpers.h"
 
 namespace RDKit {
 namespace SynthonSpaceSearch {
 
-class SynthonSpaceShapeSearcher2 : public SynthonSpaceSearcher {
+struct PossibleHit {
+  PossibleHit(std::vector<std::unique_ptr<ROMol>> &&mBits, std::string mName,
+              double sc, const std::string *rId,
+              std::vector<const std::string *> &sNames)
+      : molBits(std::move(mBits)),
+        molName(mName),
+        score(sc),
+        reactionId(rId),
+        synthonNames(sNames) {}
+
+  std::vector<std::unique_ptr<ROMol>> molBits;
+  std::string molName;
+  double score;
+  const std::string *reactionId;
+  std::vector<const std::string *> synthonNames;
+};
+
+class SynthonSpaceShapeSearcher2 : public SynthonSpaceShapeSearcher {
  public:
   SynthonSpaceShapeSearcher2() = delete;
   SynthonSpaceShapeSearcher2(const ROMol &query,
@@ -43,11 +60,8 @@ class SynthonSpaceShapeSearcher2 : public SynthonSpaceSearcher {
   }
 
  private:
-  // Shape for the query - only ever 1 conformer.
-  std::unique_ptr<SynthonShapeInput> dp_queryShape;
-
-  void buildQueryShape(const ROMol &mol,
-                       std::vector<GaussianShape::CustomFeature> &allFeatures);
+  std::vector<std::unique_ptr<ROMol>> buildMolHits(
+      const std::vector<std::unique_ptr<PossibleHit>> &possHits);
 };
 }  // namespace SynthonSpaceSearch
 }  // namespace RDKit

@@ -13,8 +13,6 @@
 #include <random>
 #include <thread>
 #include <boost/algorithm/string.hpp>
-#include <boost/random/discrete_distribution.hpp>
-#include <boost/unordered/unordered_flat_set.hpp>
 
 #include <GraphMol/Chirality.h>
 #include <GraphMol/MolOps.h>

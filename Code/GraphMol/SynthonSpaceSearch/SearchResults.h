@@ -13,7 +13,6 @@
 
 #include <unordered_map>
 #include <functional>
-#include <boost/unordered/unordered_flat_set.hpp>
 #include <RDGeneral/export.h>
 #include <GraphMol/ROMol.h>
 
@@ -101,7 +100,7 @@ class RDKIT_SYNTHONSPACESEARCH_EXPORT SearchResults {
   bool d_cancelled{false};
 
   // Even if there were no hits within the cutoff, the similarity
-  // searches will but the best hit it found in this molecule, with
+  // searches will put the best hit it found in this molecule, with
   // the similarity value in the "Similarity" property as for the
   // genuine hits.
   std::unique_ptr<ROMol> d_bestHitFound;

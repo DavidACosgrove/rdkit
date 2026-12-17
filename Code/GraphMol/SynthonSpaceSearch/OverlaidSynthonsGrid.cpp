@@ -88,21 +88,14 @@ OverlaidSynthonsGrid::getGridPointContents(std::uint64_t pointId,
 
 std::int64_t OverlaidSynthonsGrid::getGridPointIndex(
     const double *point) const {
-  std::cout << "origin  " << d_origin[0] << ", " << d_origin[1] << ", "
-            << d_origin[2] << " to " << d_origin[0] + d_numX * d_spacing << ", "
-            << d_origin[1] + d_numY * d_spacing << ", "
-            << d_origin[2] + d_numZ * d_spacing << std::endl;
   std::array<double, 3> adjPoint{point[0] - d_origin[0], point[1] - d_origin[1],
                                  point[2] - d_origin[2]};
-  std::cout << "adjPoint : " << adjPoint[0] << ", " << adjPoint[1] << ", "
-            << adjPoint[2] << std::endl;
   adjPoint[0] /= d_spacing;
   adjPoint[1] /= d_spacing;
   adjPoint[2] /= d_spacing;
   int xi = static_cast<int>(floor(adjPoint[0] + 0.5));
   int yi = static_cast<int>(floor(adjPoint[1] + 0.5));
   int zi = static_cast<int>(floor(adjPoint[2] + 0.5));
-  std::cout << xi << " -> " << yi << " -> " << zi << std::endl;
 
   if ((xi < 0) || (xi >= static_cast<int>(d_numX))) {
     return -1;
@@ -155,19 +148,9 @@ std::int64_t OverlaidSynthonsGrid::getGridIndex(unsigned int xi,
 
 void OverlaidSynthonsGrid::addSynthon(const OverlaidSynthon *ovSynth) {
   for (unsigned i = 0; i < ovSynth->synthon->getNumDummies(); ++i) {
-    std::cout << MolToCXSmiles(*ovSynth->getOverlaidSynthonMol()) << std::endl;
-    std::cout << ovSynth->dummyCoords[0] << ", " << ovSynth->dummyCoords[1]
-              << ", " << ovSynth->dummyCoords[2] << std::endl;
     auto idx = getGridPointIndex(ovSynth->dummyCoords.data() + 3 * i);
-    std::cout << idx << std::endl;
-    unsigned int xi, yi, zi;
-    getGridIndices(idx, xi, yi, zi);
-    std::cout << ovSynth->dummyCoords[0] << ", " << ovSynth->dummyCoords[1]
-              << ", " << ovSynth->dummyCoords[2] << " gets idx " << idx
-              << " at " << xi << ", " << yi << ", " << zi << std::endl;
     if (idx != -1) {
-      // If idx was -1, it was way outside the grid and therefore not of
-      // interest.
+      // If idx was -1, it was outside the grid and therefore not of interest.
       if (!d_overlaidSynthons[idx]) {
         d_overlaidSynthons[idx] =
             std::make_unique<std::vector<const OverlaidSynthon *>>();

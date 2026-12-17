@@ -82,6 +82,13 @@ class SynthonSpaceSearcher {
   virtual bool verifyHit(ROMol &mol, const std::string &,
                          const std::vector<const std::string *> &);
 
+  // Return a copy of the best hit molecule found so far.
+  std::unique_ptr<ROMol> getBestHitFound() {
+    std::lock_guard lock{d_bestHitsMutex};
+    return d_bestHitFound ? std::make_unique<ROMol>(*d_bestHitFound)
+                          : std::unique_ptr<ROMol>();
+  };
+
  protected:
   // Build the hit, as used by buildAndVerifyHit.  Fills in the synthon
   // names, assuming the vector is already the correct size.

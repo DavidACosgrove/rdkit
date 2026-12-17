@@ -72,6 +72,12 @@ class SynthonSpaceShapeSearcher : public SynthonSpaceSearcher {
   bool hasPrecomputedSims() const { return !d_fragSynthonSims.empty(); }
 
  protected:
+  void buildQueryShape(const ROMol &mol,
+                       std::vector<GaussianShape::CustomFeature> &allFeatures);
+  const std::unique_ptr<SynthonShapeInput> &getQueryShape() const {
+    return dp_queryShape;
+  }
+
   bool quickVerify(const SynthonSpaceHitSet *hitset,
                    const std::vector<size_t> &synthNums) const override;
   double approxSimilarity(const SynthonSpaceHitSet *hitset,
@@ -111,9 +117,6 @@ class SynthonSpaceShapeSearcher : public SynthonSpaceSearcher {
   bool extraSearchSetup(
       std::vector<std::vector<std::shared_ptr<ROMol>>> &fragSets,
       const TimePoint *endTime) override;
-
-  void buildQueryShape(const ROMol &mol,
-                       std::vector<GaussianShape::CustomFeature> &allFeatures);
 
   // Fill in the d_fragSynthonSims map.
   bool computeFragSynthonSims(
