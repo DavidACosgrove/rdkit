@@ -106,10 +106,11 @@ std::vector<std::vector<size_t>> clusterOverlayDummyAtoms(
   std::ranges::sort(dummyClusters, [](const auto &a, const auto &b) -> bool {
     return a.size() > b.size();
   });
-  std::cout << "Number of dummy clusters : " << dummyClusters.size() << " from "
-            << allOvDetails.size()
-            << " total sizes : " << dummyClusters.front().size() << " to "
-            << dummyClusters.back().size() << std::endl;
+  // std::cout << "Number of dummy clusters : " << dummyClusters.size() << "
+  // from "
+  //           << allOvDetails.size()
+  //           << " total sizes : " << dummyClusters.front().size() << " to "
+  //           << dummyClusters.back().size() << std::endl;
   return dummyClusters;
 }
 
@@ -174,11 +175,11 @@ void buildPossibleHit(
                                    MAX_CONNECTOR_NUM> &possHitSynthons,
     const std::shared_ptr<SynthonSet> &reaction,
     std::vector<std::unique_ptr<PossibleHit>> &possHits) {
-  std::cout << "build possible hit for :: ";
-  for (const auto &ps : possHitSynthons) {
-    std::cout << ps << " : ";
-  }
-  std::cout << std::endl;
+  // std::cout << "build possible hit for :: ";
+  // for (const auto &ps : possHitSynthons) {
+  //   std::cout << ps << " : ";
+  // }
+  // std::cout << std::endl;
   // Not all dummy atom positions will necessarily have been checked, e.g.
   // in multi-dentate synthons in rings.
   if (!checkSynthonAttachmentsForProximity(possHitSynthons, mergeTolerance)) {
@@ -195,17 +196,17 @@ void buildPossibleHit(
   std::vector<const std::string *> synthNames;
   double totScore = 0.0;
   const auto &synthons = reaction->getSynthons();
-  std::cout << "This poss hit : ";
+  // std::cout << "This poss hit : ";
   for (const auto &possSynth : possHitSynthons) {
     auto synthMol = possSynth->getOverlaidSynthonMol();
-    std::cout << possSynth << " : ";
+    // std::cout << possSynth << " : ";
     prodBitsPtrs.emplace_back(synthMol.get());
     prodBits.emplace_back(std::move(synthMol));
     synthNames.push_back(
         &synthons[possSynth->synthonSetNum][possSynth->synthonNum].first);
     totScore += possSynth->score;
   }
-  std::cout << std::endl;
+  // std::cout << std::endl;
   // If a synthon has more than 1 dummy atom it will appear in the grid more
   // than once so only keep one instance of each combination.
   auto prodName = details::buildProductName(reaction->getId(), synthNames);
@@ -234,11 +235,11 @@ void buildHitsFromSynthons(
     const SynthonSpaceSearchParams &params,
     std::vector<std::unique_ptr<PossibleHit>> &possHits) {
   const auto &ovSynth = *possHitSynths.back();
-  std::cout << "buildHitsFromSynthons : " << possHitSynths.size() << " :: ";
-  for (const auto &ps : possHitSynths) {
-    std::cout << ps << " : ";
-  }
-  std::cout << std::endl;
+  // std::cout << "buildHitsFromSynthons : " << possHitSynths.size() << " :: ";
+  // for (const auto &ps : possHitSynths) {
+  //   std::cout << ps << " : ";
+  // }
+  // std::cout << std::endl;
   boost::dynamic_bitset<> doneSynthSets(MAX_CONNECTOR_NUM + 1);
   for (const auto &ov : possHitSynths) {
     doneSynthSets.set(ov->synthonSetNum);
@@ -248,7 +249,7 @@ void buildHitsFromSynthons(
     const auto *attachAtCds = ovSynth.attachCoords.data() + 3 * i;
     const auto isotopeNum = ovSynth.dummyIsotopeNums[i];
     const auto attachGridPt = dummyGrid.getGridPointIndex(attachAtCds);
-    std::cout << attachGridPt << std::endl;
+    // std::cout << attachGridPt << std::endl;
     if (attachGridPt == -1) {
       std::cout << "AWOOGA : " << attachGridPt << std::endl;
       continue;
@@ -256,9 +257,10 @@ void buildHitsFromSynthons(
     const auto &attachSynths = dummyGrid.getGridPointContents(
         attachGridPt,
         static_cast<unsigned int>(0.5 + mergeTolerance / gridSpacing));
-    std::cout << attachSynths.size() << " at offset "
-              << static_cast<unsigned int>(0.5 + mergeTolerance / gridSpacing)
-              << std::endl;
+    // std::cout << attachSynths.size() << " at offset "
+    //           << static_cast<unsigned int>(0.5 + mergeTolerance /
+    //           gridSpacing)
+    //           << std::endl;
     if (!attachSynths.empty()) {
       unsigned int ii = 0;
       for (const auto &attSynths : attachSynths) {
@@ -286,7 +288,7 @@ void buildHitsFromSynthons(
             if (nextPossHitSynths.size() == numSynthonSets) {
               buildPossibleHit(nextPossHitSynths, reaction, possHits);
             } else if (nextPossHitSynths.size() > possHitSynths.size()) {
-              std::cout << "recurse for " << ii << std::endl;
+              // std::cout << "recurse for " << ii << std::endl;
               buildHitsFromSynthons(nextPossHitSynths, dummyGrid,
                                     numSynthonSets, queryShape, reaction,
                                     params, possHits);
@@ -348,11 +350,11 @@ void placeSynthonsOnGrid(
   ovOpts.simBeta = 0.95;
 
   auto numSynthonSets = reaction->getSynthons().size();
-  std::cout << "Synthon connectors : " << numSynthonSets << " :: ";
-  for (const auto &scp : reaction->getSynthonConnectorPatterns()) {
-    std::cout << scp << " : ";
-  }
-  std::cout << std::endl;
+  // std::cout << "Synthon connectors : " << numSynthonSets << " :: ";
+  // for (const auto &scp : reaction->getSynthonConnectorPatterns()) {
+  //   std::cout << scp << " : ";
+  // }
+  // std::cout << std::endl;
 
   for (size_t i = 0; i < numSynthonSets; ++i) {
     const auto synthonSet = reaction->getSynthons()[i];
@@ -390,10 +392,10 @@ void placeSynthonsOnGrid(
                         [](const auto &a, const auto &b) -> bool {
                           return a->score > b->score;
                         });
-      for (const auto &ov : theseOvDetails) {
-        const auto m = ov->getOverlaidSynthonMol();
-        std::cout << "r\"" << MolToCXSmiles(*m) << "\"," << std::endl;
-      }
+      // for (const auto &ov : theseOvDetails) {
+      //   const auto m = ov->getOverlaidSynthonMol();
+      //   std::cout << "r\"" << MolToCXSmiles(*m) << "\"," << std::endl;
+      // }
       addOverlaidSynthonsToGrids(theseOvDetails, dummyGrid);
       allOvDetails.insert(allOvDetails.end(),
                           std::make_move_iterator(theseOvDetails.begin()),
@@ -410,8 +412,9 @@ std::vector<std::unique_ptr<PossibleHit>> processReaction(
   // OverlaidSynthons being at the grid point nearest their dummy atom.
   // The same OverlaidSynthon object may appear more than
   // once in a grid if there is more than one dummy atom.
-  std::cout << "Making grid for "
-            << MolToSmiles(*queryShape->getShapes().shapeToMol()) << std::endl;
+  // std::cout << "Making grid for "
+  //           << MolToSmiles(*queryShape->getShapes().shapeToMol()) <<
+  //           std::endl;
   details::OverlaidSynthonsGrid dummyGrid(queryShape->getShapes(), gridSpacing);
   // allOvDetails must stay alive until the end of the function, as the grid
   // just holds pointers to the OverlaidSynthon objects it holds.
@@ -421,18 +424,18 @@ std::vector<std::unique_ptr<PossibleHit>> processReaction(
   std::vector<std::unique_ptr<PossibleHit>> possHits;
   buildHits(dummyGrid, reaction->getSynthons().size(), queryShape->getShapes(),
             reaction, params, possHits);
-  std::cout << "Number of possible hits : " << possHits.size() << std::endl;
+  // std::cout << "Number of possible hits : " << possHits.size() << std::endl;
 
   std::ranges::sort(possHits, [](const auto &a, const auto &b) -> bool {
     return a->score > b->score;
   });
-  for (const auto &ph : possHits) {
-    std::cout << "Poss hit : " << ph->molName << ": " << ph->score << " : ";
-    for (const auto &os : ph->ovSynthons) {
-      std::cout << os << " ";
-    }
-    std::cout << std::endl;
-  }
+  // for (const auto &ph : possHits) {
+  //   std::cout << "Poss hit : " << ph->molName << ": " << ph->score << " : ";
+  //   for (const auto &os : ph->ovSynthons) {
+  //     std::cout << os << " ";
+  //   }
+  //   std::cout << std::endl;
+  // }
   return possHits;
 }
 
@@ -463,6 +466,10 @@ SearchResults SynthonSpaceShapeSearcher2::search(ThreadMode threadMode) {
     molHits.insert(molHits.end(), std::make_move_iterator(theseMolHits.begin()),
                    std::make_move_iterator(theseMolHits.end()));
   }
+  std::ranges::sort(molHits, [](const std::unique_ptr<ROMol> &a,
+                                const std::unique_ptr<ROMol> &b) {
+    return a->getProp<double>("Similarity") > b->getProp<double>("Similarity");
+  });
   timedOut = timedOut || details::checkTimeOut(endTime);
   return SearchResults{std::move(molHits), getBestHitFound(), totHits, timedOut,
                        false};
