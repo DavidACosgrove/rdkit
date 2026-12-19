@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_set>
 
 #include <boost/dynamic_bitset.hpp>
 
@@ -48,6 +49,10 @@ namespace SynthonSpaceSearch {
 constexpr int32_t versionMajor = 3;
 constexpr int32_t versionMinor = 2;
 constexpr int32_t endianId = 0xa100f;
+
+namespace {
+std::string formattedProductCount(std::uint64_t value);
+}
 
 size_t SynthonSpace::getNumReactions() const { return d_reactions.size(); }
 
@@ -174,6 +179,7 @@ SearchResults SynthonSpace::substructureSearch(
   PRECONDITION(query.getNumAtoms() != 0, "Search query must contain atoms.");
   PRECONDITION(startLine < finishLine,
                "Search startLine must be less than finishLine.");
+  ControlCHandler hdlr;
   SynthonSpaceSubstructureSearcher ssss(query, matchParams, params, nullptr);
   return ssss.checkPossibleHits(startLine, finishLine);
 }
@@ -245,6 +251,7 @@ SearchResults SynthonSpace::fingerprintSearch(
   PRECONDITION(query.getNumAtoms() != 0, "Search query must contain atoms.");
   PRECONDITION(startLine < finishLine,
                "Search startLine must be less than finishLine.");
+  ControlCHandler hdlr;
   SynthonSpaceFingerprintSearcher ssss(query, fpGen, params, nullptr);
   return ssss.checkPossibleHits(startLine, finishLine);
 }
@@ -253,6 +260,7 @@ SearchResults SynthonSpace::rascalSearch(
     const ROMol &query, const RascalMCES::RascalOptions &rascalOptions,
     const SynthonSpaceSearchParams &params) {
   PRECONDITION(query.getNumAtoms() != 0, "Search query must contain atoms.");
+  ControlCHandler hdlr;
   SynthonSpaceRascalSearcher ssrs(query, rascalOptions, params, this);
   return ssrs.search(ThreadMode::ThreadFragments);
 }
@@ -262,6 +270,7 @@ void SynthonSpace::rascalSearch(const ROMol &query,
                                 const SearchResultCallback &cb,
                                 const SynthonSpaceSearchParams &params) {
   PRECONDITION(query.getNumAtoms() != 0, "Search query must contain atoms.");
+  ControlCHandler hdlr;
   SynthonSpaceRascalSearcher ssss(query, rascalOptions, params, this);
   ssss.search(cb, ThreadMode::ThreadFragments);
 }
@@ -271,6 +280,7 @@ SearchResults SynthonSpace::rascalSearch(
     const SynthonSpaceSearchParams &params, std::uint64_t startLine,
     std::uint64_t finishLine) {
   PRECONDITION(query.getNumAtoms() != 0, "Search query must contain atoms.");
+  ControlCHandler hdlr;
   SynthonSpaceRascalSearcher ssrs(query, rascalOptions, params, this);
   return ssrs.checkPossibleHits(startLine, finishLine);
 }
@@ -323,6 +333,7 @@ SearchResults SynthonSpace::shapeSearch(
   } else {
     queryCp.reset(new RWMol(query));
   }
+  ControlCHandler hdlr;
   SynthonSpaceShapeSearcher ssss(*queryCp, params, this);
   return ssss.search(ThreadMode::ThreadFragments);
 }
@@ -346,6 +357,7 @@ void SynthonSpace::shapeSearch(const ROMol &query,
     queryCp.reset(new RWMol(query));
   }
 
+  ControlCHandler hdlr;
   SynthonSpaceShapeSearcher ssss(*queryCp, params, this);
   ssss.search(cb, ThreadMode::ThreadFragments);
 }
@@ -357,6 +369,7 @@ SearchResults SynthonSpace::shapeSearch(const ROMol &query,
   PRECONDITION(query.getNumAtoms() != 0, "Search query must contain atoms.");
   PRECONDITION(startLine < finishLine,
                "Search startLine must be less than finishLine.");
+  ControlCHandler hdlr;
   SynthonSpaceShapeSearcher ssss(query, params, nullptr);
   return ssss.checkPossibleHits(startLine, finishLine);
 }
@@ -529,7 +542,9 @@ void SynthonSpace::readStream(std::istream &is, bool &cancelled) {
     if (reaction->getNumRingFormers()) {
       d_hasRingFormer = true;
     }
-    d_numProducts += reaction->getNumProducts();
+    constexpr auto maxCount = std::numeric_limits<std::uint64_t>::max();
+    d_numProducts +=
+        std::min(reaction->getNumProducts(), maxCount - d_numProducts);
     if (reaction->getSynthons().size() > d_maxNumSynthons) {
       d_maxNumSynthons = reaction->getSynthons().size();
     }
@@ -798,7 +813,7 @@ void SynthonSpace::summarise(std::ostream &os) {
     synthCounts[rxn->getSynthons().size()]++;
   }
   os << "Approximate number of molecules in SynthonSpace : "
-     << formattedIntegerString(getNumProducts()) << std::endl;
+     << formattedProductCount(getNumProducts()) << std::endl;
   os << "Number of unique synthons : " << d_synthonPool.size() << std::endl;
   for (unsigned int i = 0; i < MAX_CONNECTOR_NUM; ++i) {
     if (synthCounts[i] > 0) {
@@ -1115,20 +1130,68 @@ SearchResults SynthonSpace::extendedSearch(
   return results;
 }
 
+namespace {
+std::uint64_t savedHitsToCollect(const SynthonSpaceSearchParams &params) {
+  if (params.maxHits < -1 || params.hitStart < 0) {
+    throw std::invalid_argument("Invalid maxHits or hitStart.");
+  }
+  if (params.randomSample && params.maxHits == -1) {
+    throw std::runtime_error(
+        "Random sample is incompatible with maxHits of -1.");
+  }
+  return params.maxHits == -1 ? std::numeric_limits<std::uint64_t>::max()
+                              : static_cast<std::uint64_t>(params.maxHits) +
+                                    static_cast<std::uint64_t>(params.hitStart);
+}
+// Saved-row verification does not sample. Limit each alternative to the
+// remaining number of names which have not already been returned.
+void collectSavedAlternative(const ROMol &query,
+                             const SubstructMatchParameters &matchParams,
+                             const SynthonSpaceSearchParams &params,
+                             std::uint64_t startLine, std::uint64_t finishLine,
+                             std::uint64_t requested, SearchResults &results) {
+  PRECONDITION(query.getNumAtoms() != 0, "Search query must contain atoms.");
+  PRECONDITION(startLine < finishLine,
+               "Search startLine must be less than finishLine.");
+  const auto count = results.getHitMolecules().size();
+  if (count >= requested) {
+    return;
+  }
+  std::unordered_set<std::string> seen;
+  for (const auto &mol : results.getHitMolecules()) {
+    seen.insert(mol->getProp<std::string>(common_properties::_Name));
+  }
+  auto tmpParams = params;
+  tmpParams.hitStart = 0;
+  tmpParams.randomSample = false;
+  if (params.maxHits != -1) {
+    tmpParams.maxHits = static_cast<std::int64_t>(std::min<std::uint64_t>(
+        requested - count, std::numeric_limits<std::int64_t>::max()));
+  }
+  SynthonSpaceSubstructureSearcher searcher(query, matchParams, tmpParams,
+                                            nullptr);
+  auto matches = params.maxHits == -1
+                     ? searcher.checkPossibleHits(startLine, finishLine)
+                     : searcher.checkPossibleHits(startLine, finishLine, seen,
+                                                  requested - count);
+  results.mergeResults(matches);
+}
+}  // namespace
+
 SearchResults SynthonSpace::extendedSearch(
     const MolBundle &query, const SubstructMatchParameters &matchParams,
     const SynthonSpaceSearchParams &params, std::uint64_t startLine,
     std::uint64_t finishLine) {
+  const auto requested = savedHitsToCollect(params);
   SearchResults results;
-  SynthonSpaceSearchParams tmpParams(params);
   for (unsigned int i = 0; i < query.size(); ++i) {
-    auto theseResults = substructureSearch(*query[i], matchParams, tmpParams,
-                                           startLine, finishLine);
-    if (tmpParams.maxHits != -1) {
-      tmpParams.maxHits -= theseResults.getHitMolecules().size();
+    collectSavedAlternative(*query[i], matchParams, params, startLine,
+                            finishLine, requested, results);
+    if (results.getHitMolecules().size() >= requested) {
+      break;
     }
-    results.mergeResults(theseResults);
   }
+  results.limitHits(params.hitStart, params.maxHits);
   return results;
 }
 
@@ -1137,16 +1200,21 @@ SearchResults SynthonSpace::extendedSearch(
     const SubstructMatchParameters &matchParams,
     const SynthonSpaceSearchParams &params, std::uint64_t startLine,
     std::uint64_t finishLine) {
+  const auto requested = savedHitsToCollect(params);
   SearchResults results;
-  SynthonSpaceSearchParams tmpParams(params);
   for (const auto &tq : *query) {
-    auto theseResults =
-        extendedSearch(*tq, matchParams, tmpParams, startLine, finishLine);
-    if (tmpParams.maxHits != -1) {
-      tmpParams.maxHits -= theseResults.getHitMolecules().size();
+    for (const auto &alternative : tq->getTautomers()) {
+      collectSavedAlternative(*alternative, matchParams, params, startLine,
+                              finishLine, requested, results);
+      if (results.getHitMolecules().size() >= requested) {
+        break;
+      }
     }
-    results.mergeResults(theseResults);
+    if (results.getHitMolecules().size() >= requested) {
+      break;
+    }
   }
+  results.limitHits(params.hitStart, params.maxHits);
   return results;
 }
 
@@ -1154,16 +1222,16 @@ SearchResults SynthonSpace::extendedSearch(
     const TautomerQuery &query, const SubstructMatchParameters &matchParams,
     const SynthonSpaceSearchParams &params, std::uint64_t startLine,
     std::uint64_t finishLine) {
+  const auto requested = savedHitsToCollect(params);
   SearchResults results;
-  SynthonSpaceSearchParams tmpParams(params);
   for (const auto &tq : query.getTautomers()) {
-    auto theseResults =
-        substructureSearch(*tq, matchParams, tmpParams, startLine, finishLine);
-    if (tmpParams.maxHits != -1) {
-      tmpParams.maxHits -= theseResults.getHitMolecules().size();
+    collectSavedAlternative(*tq, matchParams, params, startLine, finishLine,
+                            requested, results);
+    if (results.getHitMolecules().size() >= requested) {
+      break;
     }
-    results.mergeResults(theseResults);
   }
+  results.limitHits(params.hitStart, params.maxHits);
   return results;
 }
 
@@ -1252,6 +1320,13 @@ class MyFacet : public std::numpunct<Char> {
   std::string do_grouping() const override { return "\3"; }
   Char do_thousands_sep() const override { return ' '; }
 };
+
+std::string formattedProductCount(std::uint64_t value) {
+  std::ostringstream oss;
+  oss.imbue(std::locale(oss.getloc(), new MyFacet<char>));
+  oss << value;
+  return oss.str();
+}
 }  // namespace
 
 std::string formattedIntegerString(std::int64_t value) {
