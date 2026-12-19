@@ -670,6 +670,8 @@ TEST_CASE("ShapeSearch2 Amide") {
   auto results = synthonspace.shapeSearch2(*queryMol, params);
   CHECK(results.getHitMolecules().size() == 3);
   for (const auto &mol : results.getHitMolecules()) {
+    std::cout << MolToCXSmiles(*mol) << " " << mol->getName() << " "
+              << mol->getProp<double>("Similarity") << std::endl;
     // Different machine/compiler combinations give slightly different results
     // for these tests which seems to be due to the conformer generator.
     CHECK(mol->getProp<double>("Similarity") > 0.9);
@@ -705,6 +707,9 @@ TEST_CASE("ShapeSearch2 Urea") {
   params.bestHit = true;
   auto results = synthonspace.shapeSearch2(*queryMol, params);
   CHECK(results.getHitMolecules().size() == 1);
+  auto &mol = results.getHitMolecules().front();
+  std::cout << MolToCXSmiles(*mol) << " " << mol->getName() << " "
+            << mol->getProp<double>("Similarity") << std::endl;
 }
 
 TEST_CASE("ShapeSearch2 Triazole") {
@@ -734,8 +739,7 @@ TEST_CASE("ShapeSearch2 Triazole") {
   std::vector<std::string> expNames{
       "1-1;2-1;3-1;triazole-1", "1-1;2-2;3-1;triazole-1",
       "1-1;2-1;3-2;triazole-1", "1-1;2-2;3-2;triazole-1",
-      "1-2;2-1;3-1;triazole-1", "1-2;2-1;3-2;triazole-1",
-      "1-2;2-2;3-1;triazole-1", "1-2;2-2;3-2;triazole-1"};
+      "1-2;2-1;3-1;triazole-1", "1-2;2-2;3-1;triazole-1"};
 
   auto results = synthonspace.shapeSearch2(*queryMol, params);
   CHECK(results.getHitMolecules().size() == 6);
