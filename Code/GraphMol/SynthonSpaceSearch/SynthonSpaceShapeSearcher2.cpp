@@ -8,6 +8,9 @@
 //  of the RDKit source tree.
 //
 
+#include <algorithm>
+#include <atomic>
+#include <future>
 #include <iterator>
 #include <ranges>
 #include <string>
@@ -23,13 +26,15 @@
 #include "GraphMol/SynthonSpaceSearch/OverlaidSynthonsGrid.h"
 #include "GraphMol/SynthonSpaceSearch/SynthonSpaceSearch_details.h"
 #include "GraphMol/SynthonSpaceSearch/SynthonSpaceShapeSearcher2.h"
+#include "RDGeneral/RDThreads.h"
+
+#include <boost/mpl/pair.hpp>
 
 namespace RDKit {
 namespace SynthonSpaceSearch {
 
-// Tolerance for close dummy/attachment atoms. 2/3 A, squared.
 constexpr double clusterThreshold = 0.5;
-constexpr double mergeTolerance = 1.5;
+constexpr double mergeTolerance = 1.0;
 constexpr double gridSpacing = 0.5;
 
 SynthonSpaceShapeSearcher2::SynthonSpaceShapeSearcher2(
@@ -86,12 +91,13 @@ std::vector<std::vector<size_t>> clusterOverlayDummyAtoms(
     std::vector<std::unique_ptr<details::OverlaidSynthon>> &allOvDetails,
     double clusterThreshold) {
   std::vector<std::vector<size_t>> dummyClusters(1, std::vector<size_t>(1, 0));
+  double const cTSq = clusterThreshold * clusterThreshold;
   for (size_t k = 1; k < allOvDetails.size(); ++k) {
     bool droppedIt = false;
     for (size_t l = 0; l < dummyClusters.size(); ++l) {
       double sqDist = meanSquareDistance(
           *allOvDetails[dummyClusters[l].front()], *allOvDetails[k]);
-      if (sqDist < clusterThreshold) {
+      if (sqDist < cTSq) {
         droppedIt = true;
         dummyClusters[l].push_back(k);
       }
@@ -175,11 +181,6 @@ void buildPossibleHit(
                                    MAX_CONNECTOR_NUM> &possHitSynthons,
     const std::shared_ptr<SynthonSet> &reaction,
     std::vector<std::unique_ptr<PossibleHit>> &possHits) {
-  // std::cout << "build possible hit for :: ";
-  // for (const auto &ps : possHitSynthons) {
-  //   std::cout << ps << " : ";
-  // }
-  // std::cout << std::endl;
   // Not all dummy atom positions will necessarily have been checked, e.g.
   // in multi-dentate synthons in rings.
   if (!checkSynthonAttachmentsForProximity(possHitSynthons, mergeTolerance)) {
@@ -196,17 +197,17 @@ void buildPossibleHit(
   std::vector<const std::string *> synthNames;
   double totScore = 0.0;
   const auto &synthons = reaction->getSynthons();
-  // std::cout << "This poss hit : ";
   for (const auto &possSynth : possHitSynthons) {
     auto synthMol = possSynth->getOverlaidSynthonMol();
-    // std::cout << possSynth << " : ";
     prodBitsPtrs.emplace_back(synthMol.get());
     prodBits.emplace_back(std::move(synthMol));
     synthNames.push_back(
         &synthons[possSynth->synthonSetNum][possSynth->synthonNum].first);
     totScore += possSynth->score;
   }
-  // std::cout << std::endl;
+  // Take the average of the total score so 2 and 3 synthon cases can be
+  // compared directly.
+  totScore /= possHitSynthons.size();
   // If a synthon has more than 1 dummy atom it will appear in the grid more
   // than once so only keep one instance of each combination.
   auto prodName = details::buildProductName(reaction->getId(), synthNames);
@@ -229,7 +230,7 @@ void buildPossibleHit(
 void buildHitsFromSynthons(
     boost::container::small_vector<const details::OverlaidSynthon *,
                                    MAX_CONNECTOR_NUM> &possHitSynths,
-    const details::OverlaidSynthonsGrid &dummyGrid, size_t numSynthonSets,
+    const details::OverlaidSynthonsGrid &dummyGrid,
     const GaussianShape::ShapeInput &queryShape,
     const std::shared_ptr<SynthonSet> &reaction,
     const SynthonSpaceSearchParams &params,
@@ -244,7 +245,7 @@ void buildHitsFromSynthons(
   for (const auto &ov : possHitSynths) {
     doneSynthSets.set(ov->synthonSetNum);
   }
-
+  const double mTSq = mergeTolerance * mergeTolerance;
   for (unsigned int i = 0; i < ovSynth.synthon->getNumDummies(); ++i) {
     const auto *attachAtCds = ovSynth.attachCoords.data() + 3 * i;
     const auto isotopeNum = ovSynth.dummyIsotopeNums[i];
@@ -252,17 +253,18 @@ void buildHitsFromSynthons(
     // std::cout << attachGridPt << std::endl;
     if (attachGridPt == -1) {
       std::cout << "AWOOGA : " << attachGridPt << std::endl;
+      std::cout << MolToCXSmiles(*ovSynth.getOverlaidSynthonMol()) << std::endl;
+      std::cout << ovSynth.synthonSetNum << " : " << ovSynth.synthonNum
+                << "   score = " << ovSynth.score << std::endl;
+      std::cout << "coords : " << attachAtCds[3 * i] << ", "
+                << attachAtCds[3 * i + 1] << ", " << attachAtCds[3 * i + 2]
+                << " ::  i = " << i << std::endl;
       continue;
     }
     const auto &attachSynths = dummyGrid.getGridPointContents(
         attachGridPt,
         static_cast<unsigned int>(0.5 + mergeTolerance / gridSpacing));
-    // std::cout << attachSynths.size() << " at offset "
-    //           << static_cast<unsigned int>(0.5 + mergeTolerance /
-    //           gridSpacing)
-    //           << std::endl;
     if (!attachSynths.empty()) {
-      unsigned int ii = 0;
       for (const auto &attSynths : attachSynths) {
         for (const auto &attachSynth : *attSynths) {
           if (!doneSynthSets[attachSynth->synthonSetNum]) {
@@ -274,10 +276,10 @@ void buildHitsFromSynthons(
               if (attachSynth->dummyIsotopeNums[j] == isotopeNum) {
                 if (squareDist(ovSynth.dummyCoords.data() + 3 * i,
                                attachSynth->attachCoords.data() + 3 * j) <
-                        mergeTolerance &&
+                        mTSq &&
                     squareDist(ovSynth.attachCoords.data() + 3 * i,
                                attachSynth->dummyCoords.data() + 3 * j) <
-                        mergeTolerance) {
+                        mTSq) {
                   if (std::ranges::find(nextPossHitSynths, attachSynth) ==
                       nextPossHitSynths.end()) {
                     nextPossHitSynths.push_back(attachSynth);
@@ -285,23 +287,59 @@ void buildHitsFromSynthons(
                 }
               }
             }
-            if (nextPossHitSynths.size() == numSynthonSets) {
+            if (nextPossHitSynths.size() == reaction->getSynthons().size()) {
               buildPossibleHit(nextPossHitSynths, reaction, possHits);
             } else if (nextPossHitSynths.size() > possHitSynths.size()) {
-              // std::cout << "recurse for " << ii << std::endl;
-              buildHitsFromSynthons(nextPossHitSynths, dummyGrid,
-                                    numSynthonSets, queryShape, reaction,
-                                    params, possHits);
+              buildHitsFromSynthons(nextPossHitSynths, dummyGrid, queryShape,
+                                    reaction, params, possHits);
             }
           }
         }
       }
-      ++ii;
     }
   }
 }
 
-void buildHits(details::OverlaidSynthonsGrid &dummyGrid, size_t numSynthonSets,
+void buildHitsAtGridPoint(const details::OverlaidSynthonsGrid &dummyGrid,
+                          const std::uint64_t gridPointNum,
+                          const GaussianShape::ShapeInput &queryShape,
+                          const std::shared_ptr<SynthonSet> &reaction,
+                          const SynthonSpaceSearchParams &params,
+                          std::vector<std::unique_ptr<PossibleHit>> &possHits) {
+  const auto &synths0 = dummyGrid.getGridPointContents(gridPointNum);
+  if (!synths0) {
+    return;
+  }
+  for (size_t j = 0; j < synths0->size(); ++j) {
+    const auto synth = (*synths0)[j];
+    if (synth->synthonSetNum == 0) {
+      boost::container::small_vector<const details::OverlaidSynthon *,
+                                     MAX_CONNECTOR_NUM>
+          possSynthHit(1, synth);
+      buildHitsFromSynthons(possSynthHit, dummyGrid, queryShape, reaction,
+                            params, possHits);
+    }
+  }
+}
+
+void buildHitsPart(const details::OverlaidSynthonsGrid &dummyGrid,
+                   const GaussianShape::ShapeInput &queryShape,
+                   const std::shared_ptr<SynthonSet> &reaction,
+                   const SynthonSpaceSearchParams &params,
+                   std::atomic<std::int64_t> &mostRecentGridPoint,
+                   std::vector<std::unique_ptr<PossibleHit>> &possHits) {
+  const std::int64_t lastGridPoint = dummyGrid.getGridSize();
+  while (true) {
+    const std::int64_t nextGridPoint = ++mostRecentGridPoint;
+    if (nextGridPoint >= lastGridPoint) {
+      break;
+    }
+    buildHitsAtGridPoint(dummyGrid, nextGridPoint, queryShape, reaction, params,
+                         possHits);
+  }
+}
+
+void buildHits(const details::OverlaidSynthonsGrid &dummyGrid,
                const GaussianShape::ShapeInput &queryShape,
                const std::shared_ptr<SynthonSet> &reaction,
                const SynthonSpaceSearchParams &params,
@@ -316,77 +354,91 @@ void buildHits(details::OverlaidSynthonsGrid &dummyGrid, size_t numSynthonSets,
   //         If its matching dummy is close to the attach atom,
   //         AND its attach atom is close to the first synthon's dummy
   //         it's a potential match.
-  for (std::uint64_t i = 0; i < dummyGrid.getGridSize(); ++i) {
-    const auto &synths0 = dummyGrid.getGridPointContents(i);
-    if (!synths0) {
-      continue;
+  const unsigned int numThreads = getNumThreadsToUse(params.numThreads);
+  std::cout << "buildHits : NumThreads: " << numThreads << std::endl;
+  if (numThreads == 1) {
+    for (std::uint64_t i = 0; i < dummyGrid.getGridSize(); ++i) {
+      buildHitsAtGridPoint(dummyGrid, i, queryShape, reaction, params,
+                           possHits);
     }
-    for (size_t j = 0; j < synths0->size(); ++j) {
-      const auto synth = (*synths0)[j];
-      if (synth->synthonSetNum == 0) {
-        boost::container::small_vector<const details::OverlaidSynthon *,
-                                       MAX_CONNECTOR_NUM>
-            possSynthHit(1, synth);
-        buildHitsFromSynthons(possSynthHit, dummyGrid, numSynthonSets,
-                              queryShape, reaction, params, possHits);
-      }
+  } else {
+    std::atomic<std::int64_t> mostRecentGridPoint = -1;
+    std::vector<std::future<void>> threads;
+    std::vector<std::vector<std::unique_ptr<PossibleHit>>> tmpPossHits(
+        numThreads);
+    for (unsigned int i = 0; i < numThreads; ++i) {
+      threads.emplace_back(
+          std::async(std::launch::async, buildHitsPart, std::ref(dummyGrid),
+                     std::ref(queryShape), std::ref(reaction), std::ref(params),
+                     std::ref(mostRecentGridPoint), std::ref(tmpPossHits[i])));
+    }
+    for (auto &fut : threads) {
+      fut.get();
+    }
+    for (const auto &tmpPH : tmpPossHits) {
+      std::cout << "next " << tmpPH.size() << std::endl;
+    }
+    for (size_t i = 0; i < tmpPossHits.size(); ++i) {
+      possHits.insert(possHits.end(),
+                      std::make_move_iterator(tmpPossHits[i].begin()),
+                      std::make_move_iterator(tmpPossHits[i].end()));
     }
   }
 }
 
+// Take the range of synthons given and overlay them onto the grid.
 void placeSynthonsOnGrid(
-    const std::shared_ptr<SynthonSet> &reaction,
     const std::unique_ptr<SynthonShapeInput> &queryShape,
+    const std::vector<std::pair<std::string, Synthon *>> &synthons,
+    const size_t synthonSetNum, const size_t startSynthon,
+    const size_t stopSynthon, const GaussianShape::ShapeOverlayOptions &ovOpts,
+    const double simThresh,
     std::vector<std::unique_ptr<details::OverlaidSynthon>> &allOvDetails,
-    details::OverlaidSynthonsGrid &dummyGrid) {
+    std::unique_ptr<details::OverlaidSynthonsGrid> &dummyGrid) {
   std::array<unsigned int, MAX_CONNECTOR_NUM> dummyAtomNums;
   std::array<unsigned int, MAX_CONNECTOR_NUM> dummyIsotopeNums;
   unsigned int numDummyAtoms = 0;
   std::array<unsigned int, MAX_CONNECTOR_NUM> dummyAttachAtoms;
-  GaussianShape::ShapeOverlayOptions ovOpts;
-  ovOpts.startMode = GaussianShape::StartMode::ROTATE_45_FRAGMENT;
-  ovOpts.optimMode = GaussianShape::OptimMode::SHAPE_PLUS_COLOR;
-  ovOpts.simAlpha = 0.05;
-  ovOpts.simBeta = 0.95;
 
-  auto numSynthonSets = reaction->getSynthons().size();
-  // std::cout << "Synthon connectors : " << numSynthonSets << " :: ";
-  // for (const auto &scp : reaction->getSynthonConnectorPatterns()) {
-  //   std::cout << scp << " : ";
-  // }
-  // std::cout << std::endl;
+  for (size_t m = startSynthon; m < stopSynthon; ++m) {
+    const auto &[synthonName, synthon] = synthons[m];
+    // if (synthonName != "1072560" && synthonName != "1076230") {
+    //   continue;
+    // }
+    // std::cout << "doing " << synthonSetNum << ", " << m << " : " <<
+    // synthonName
+    // << " : " << synthon->getSmiles() << std::endl;
+    auto synthShapes = synthon->getShapes().get();
+    if (!synthShapes) {
+      continue;
+    }
+    GaussianShape::ShapeInput synthShapeCp(synthShapes->getShapes());
+    std::vector<std::unique_ptr<details::OverlaidSynthon>> theseOvDetails;
 
-  for (size_t i = 0; i < numSynthonSets; ++i) {
-    const auto synthonSet = reaction->getSynthons()[i];
-    for (size_t m = 0; m < synthonSet.size(); ++m) {
-      const auto &[synthonName, synthon] = synthonSet[m];
-      // if (synthonName != "1-1" && synthonName != "2-2" &&
-      //     synthonName != "3-1") {
-      //   continue;
-      // }
-      std::cout << "doing " << i << " : " << synthonName << " : "
-                << synthon->getSmiles() << std::endl;
-      auto synthShapes = synthon->getShapes().get();
-      GaussianShape::ShapeInput synthShapeCp(synthShapes->getShapes());
-      std::vector<std::unique_ptr<details::OverlaidSynthon>> theseOvDetails;
-
-      findDummyAtoms(synthShapeCp, dummyAtomNums, numDummyAtoms,
-                     dummyIsotopeNums, dummyAttachAtoms);
-      for (unsigned int j = 0; j < synthShapeCp.getNumShapes(); ++j) {
-        synthShapeCp.setActiveShape(j);
-        RDGeom::Transform3D xform;
-        // allOvs returns the combo score and transformation for each of
-        // the start points that did the 2nd cycle of optimisation.
-        std::vector<std::pair<double, RDGeom::Transform3D>> allOvs;
-        (void)GaussianShape::AlignShape(queryShape->getShapes(), synthShapeCp,
-                                        &xform, ovOpts, &allOvs);
-        for (auto &allOv : allOvs) {
+    findDummyAtoms(synthShapeCp, dummyAtomNums, numDummyAtoms, dummyIsotopeNums,
+                   dummyAttachAtoms);
+    for (unsigned int j = 0; j < synthShapeCp.getNumShapes(); ++j) {
+      synthShapeCp.setActiveShape(j);
+      if (queryShape->getShapes().maxPossibleSimilarity(synthShapeCp, ovOpts) <
+          simThresh) {
+        continue;  // No point doing this one.
+      }
+      RDGeom::Transform3D xform;
+      // allOvs returns the combo score and transformation for each of
+      // the start points that did the 2nd cycle of optimisation.
+      std::vector<std::pair<double, RDGeom::Transform3D>> allOvs;
+      (void)GaussianShape::AlignShape(queryShape->getShapes(), synthShapeCp,
+                                      &xform, ovOpts, &allOvs);
+      for (auto &[score, xform] : allOvs) {
+        if (score >= simThresh) {
           auto thisOv = std::make_unique<details::OverlaidSynthon>(
-              synthon, i, m, j, dummyAtomNums, dummyAttachAtoms,
-              dummyIsotopeNums, allOv.first, allOv.second);
+              synthon, synthonSetNum, m, j, dummyAtomNums, dummyAttachAtoms,
+              dummyIsotopeNums, score, xform);
           theseOvDetails.emplace_back(std::move(thisOv));
         }
       }
+    }
+    if (!theseOvDetails.empty()) {
       pruneOverlaidSynthons(theseOvDetails);
       std::ranges::sort(theseOvDetails,
                         [](const auto &a, const auto &b) -> bool {
@@ -396,11 +448,107 @@ void placeSynthonsOnGrid(
       //   const auto m = ov->getOverlaidSynthonMol();
       //   std::cout << "r\"" << MolToCXSmiles(*m) << "\"," << std::endl;
       // }
-      addOverlaidSynthonsToGrids(theseOvDetails, dummyGrid);
+      addOverlaidSynthonsToGrids(theseOvDetails, *dummyGrid);
       allOvDetails.insert(allOvDetails.end(),
                           std::make_move_iterator(theseOvDetails.begin()),
                           std::make_move_iterator(theseOvDetails.end()));
     }
+  }
+}
+
+void placeSynthonsOnGridThreadedPart(
+    const std::unique_ptr<SynthonShapeInput> &queryShape,
+    const std::vector<std::pair<std::string, Synthon *>> &synthons,
+    const size_t synthonSetNum,
+    const GaussianShape::ShapeOverlayOptions &ovOpts, const double simThresh,
+    std::atomic<std::int64_t> &mostRecentSynthon, int threadNum,
+    std::vector<std::unique_ptr<details::OverlaidSynthon>> &tmpOvDetails,
+    std::unique_ptr<details::OverlaidSynthonsGrid> &tmpGrid) {
+  const std::int64_t lastSynthon = synthons.size();
+  while (true) {
+    const std::int64_t nextSynthon = ++mostRecentSynthon;
+    if (nextSynthon >= lastSynthon) {
+      break;
+    }
+    placeSynthonsOnGrid(queryShape, synthons, synthonSetNum, nextSynthon,
+                        nextSynthon + 1, ovOpts, simThresh, tmpOvDetails,
+                        tmpGrid);
+  }
+}
+
+void placeSynthonsOnGridThreaded(
+    const std::unique_ptr<SynthonShapeInput> &queryShape,
+    const std::vector<std::pair<std::string, Synthon *>> &synthons,
+    const size_t synthonSetNum,
+    const GaussianShape::ShapeOverlayOptions &ovOpts, const int numThreads,
+    const double simThresh, const details::OverlaidSynthonsGrid &dummyGrid,
+    std::vector<std::vector<std::unique_ptr<details::OverlaidSynthon>>>
+        &tmpOvDetails,
+    std::vector<std::unique_ptr<details::OverlaidSynthonsGrid>> &tmpGrids) {
+  unsigned int numX, numY, numZ;
+  dummyGrid.getGridSizes(numX, numY, numZ);
+  std::atomic<std::int64_t> mostRecentSynthon = -1;
+  std::vector<std::future<void>> threads;
+  for (int i = 0; i < numThreads; ++i) {
+    tmpGrids.emplace_back(std::make_unique<details::OverlaidSynthonsGrid>(
+        dummyGrid.getOrigin(), dummyGrid.getSpacing(), numX, numY, numZ));
+    tmpOvDetails.emplace_back(
+        std::vector<std::unique_ptr<details::OverlaidSynthon>>());
+  }
+  for (int i = 0; i < numThreads; ++i) {
+    threads.emplace_back(
+        std::async(std::launch::async, placeSynthonsOnGridThreadedPart,
+                   std::ref(queryShape), std::ref(synthons), synthonSetNum,
+                   std::ref(ovOpts), simThresh, std::ref(mostRecentSynthon), i,
+                   std::ref(tmpOvDetails[i]), std::ref(tmpGrids[i])));
+  }
+  for (auto &fut : threads) {
+    fut.get();
+  }
+}
+
+void placeSynthonsOnGrid(
+    const std::shared_ptr<SynthonSet> &reaction,
+    const std::unique_ptr<SynthonShapeInput> &queryShape,
+    std::vector<std::unique_ptr<details::OverlaidSynthon>> &allOvDetails,
+    int numThreads, const double simThresh,
+    details::OverlaidSynthonsGrid &dummyGrid) {
+  GaussianShape::ShapeOverlayOptions ovOpts;
+  ovOpts.startMode = GaussianShape::StartMode::ROTATE_45_FRAGMENT;
+  ovOpts.optimMode = GaussianShape::OptimMode::SHAPE_PLUS_COLOR;
+  ovOpts.simAlpha = 0.05;
+  ovOpts.simBeta = 0.95;
+
+  std::vector<std::unique_ptr<details::OverlaidSynthonsGrid>> tmpGrids;
+  std::vector<std::vector<std::unique_ptr<details::OverlaidSynthon>>>
+      tmpOvDetails;
+  for (size_t i = 0; i < reaction->getSynthons().size(); ++i) {
+    const auto synthonSet = reaction->getSynthons()[i];
+    std::cout << " synthon set " << i << " : " << synthonSet.size()
+              << std::endl;
+    if (numThreads == 1) {
+      unsigned int numX, numY, numZ;
+      dummyGrid.getGridSizes(numX, numY, numZ);
+      tmpGrids.emplace_back(std::make_unique<details::OverlaidSynthonsGrid>(
+          dummyGrid.getOrigin(), dummyGrid.getSpacing(), numX, numY, numZ));
+      tmpOvDetails.emplace_back(
+          std::vector<std::unique_ptr<details::OverlaidSynthon>>());
+      placeSynthonsOnGrid(queryShape, synthonSet, i, 0, synthonSet.size(),
+                          ovOpts, simThresh, tmpOvDetails.front(),
+                          tmpGrids.front());
+    } else {
+      placeSynthonsOnGridThreaded(queryShape, synthonSet, i, ovOpts, numThreads,
+                                  simThresh, dummyGrid, tmpOvDetails, tmpGrids);
+    }
+  }
+
+  allOvDetails = std::move(tmpOvDetails.front());
+  dummyGrid.mergeGrid(*tmpGrids.front());
+  for (size_t i = 1; i < tmpGrids.size(); ++i) {
+    dummyGrid.mergeGrid(*tmpGrids[i]);
+    allOvDetails.insert(allOvDetails.end(),
+                        std::make_move_iterator(tmpOvDetails[i].begin()),
+                        std::make_move_iterator(tmpOvDetails[i].end()));
   }
 }
 
@@ -420,18 +568,23 @@ std::vector<std::unique_ptr<PossibleHit>> processReaction(
   // just holds pointers to the OverlaidSynthon objects it holds.
   std::vector<std::unique_ptr<details::OverlaidSynthon>> allOvDetails;
 
-  placeSynthonsOnGrid(reaction, queryShape, allOvDetails, dummyGrid);
+  double simThresh = params.similarityCutoff - params.fragSimilarityAdjuster;
+  const unsigned int numThreads = getNumThreadsToUse(params.numThreads);
+  std::cout << "processReaction " << reaction->getId()
+            << "  NumThreads: " << numThreads << std::endl;
+  placeSynthonsOnGrid(reaction, queryShape, allOvDetails, numThreads, simThresh,
+                      dummyGrid);
   std::vector<std::unique_ptr<PossibleHit>> possHits;
-  buildHits(dummyGrid, reaction->getSynthons().size(), queryShape->getShapes(),
-            reaction, params, possHits);
-  // std::cout << "Number of possible hits : " << possHits.size() << std::endl;
+  buildHits(dummyGrid, queryShape->getShapes(), reaction, params, possHits);
+  // std::cout << "Number of possible hits : " << possHits.size() <<
+  // std::endl;
 
   std::ranges::sort(possHits, [](const auto &a, const auto &b) -> bool {
     return a->score > b->score;
   });
   // for (const auto &ph : possHits) {
-  //   std::cout << "Poss hit : " << ph->molName << ": " << ph->score << " : ";
-  //   for (const auto &os : ph->ovSynthons) {
+  //   std::cout << "Poss hit : " << ph->molName << ": " << ph->score << " :
+  //   "; for (const auto &os : ph->ovSynthons) {
   //     std::cout << os << " ";
   //   }
   //   std::cout << std::endl;
@@ -447,7 +600,6 @@ SearchResults SynthonSpaceShapeSearcher2::search(ThreadMode threadMode) {
   buildQueryShape(*queryCp, allFeatures);
 
   auto reactionNames = getSpace()->getReactionNames();
-  std::vector<std::unique_ptr<ROMol>> molHits;
   const TimePoint *endTime = nullptr;
   TimePoint endTimePt;
   if (getParams().timeOut > 0) {
@@ -457,15 +609,37 @@ SearchResults SynthonSpaceShapeSearcher2::search(ThreadMode threadMode) {
   bool timedOut = false;
   std::uint64_t totHits = 0;
 
+  std::vector<std::unique_ptr<PossibleHit>> possHits;
   for (const auto &reactionName : reactionNames) {
     std::cout << "doing " << reactionName << std::endl;
     const auto &reaction = getSpace()->getReaction(reactionName);
-    auto possHits = processReaction(reaction, getQueryShape(), getParams());
-    auto theseMolHits = buildMolHits(possHits);
-    molHits.reserve(molHits.size() + theseMolHits.size());
-    molHits.insert(molHits.end(), std::make_move_iterator(theseMolHits.begin()),
-                   std::make_move_iterator(theseMolHits.end()));
+    auto thesePossHits =
+        processReaction(reaction, getQueryShape(), getParams());
+    std::vector<std::unique_ptr<PossibleHit>> tmpHits;
+    tmpHits.reserve(possHits.size() + thesePossHits.size());
+    std::merge(std::make_move_iterator(possHits.begin()),
+               std::make_move_iterator(possHits.end()),
+               std::make_move_iterator(thesePossHits.begin()),
+               std::make_move_iterator(thesePossHits.end()),
+               std::back_inserter(tmpHits),
+               [](const auto &a, const auto &b) -> bool {
+                 return a->score > b->score;
+               });
+    possHits = std::move(tmpHits);
+    std::cout << "Number of possible hits : " << possHits.size() << std::endl;
+    if (!possHits.empty()) {
+      std::cout << "Approx scores between " << possHits.front()->score
+                << " and " << possHits.back()->score << std::endl;
+    }
+    break;
   }
+  std::cout << "Number of possible hits : " << possHits.size() << std::endl;
+  // if (possHits.size() > 100) {
+  //   possHits.erase(possHits.begin() + 100, possHits.end());
+  //   std::cout << "TRuncated Number of possible hits : " << possHits.size()
+  //             << std::endl;
+  // }
+  auto molHits = buildMolHits(possHits);
   std::ranges::sort(molHits, [](const std::unique_ptr<ROMol> &a,
                                 const std::unique_ptr<ROMol> &b) {
     return a->getProp<double>("Similarity") > b->getProp<double>("Similarity");
@@ -494,8 +668,90 @@ std::unique_ptr<ROMol> buildMolFromPossibleHit(const PossibleHit &possHit,
   auto prod = details::buildProduct3D(tmpMolBits, randomSeed, timeOut);
   return prod;
 }
-
 }  // namespace
+
+void SynthonSpaceShapeSearcher2::processPossHit(
+    const PossibleHit &possHit,
+    boost::unordered_flat_map<std::string, std::unique_ptr<ROMol>>
+        &bestInitHits) {
+  if (getParams().bestHit &&
+      bestInitHits.find(possHit.molName) != bestInitHits.end()) {
+    // We've already built an example of this, we're going to do the
+    // conformation expansion on it, so don't bother with any more.
+    return;
+  }
+  auto prod = buildMolFromPossibleHit(possHit, getParams().randomSeed,
+                                      getParams().timeOut);
+  if (!prod) {
+    return;
+  }
+  std::unique_ptr<ROMol> scoredHit;
+  std::array<double, 3> scores{-1.0, -1.0, -1.0};
+  if (scoreInitialHit(*prod, *possHit.reactionId, possHit.synthonNames, scores,
+                      scoredHit)) {
+    if (!scoredHit) {
+      scoredHit.reset(new ROMol(*prod));
+    }
+    if (const auto &it = bestInitHits.find(prod->getName());
+        it == bestInitHits.end()) {
+      std::lock_guard lock{d_bestInitHitsMutex};
+      bestInitHits.insert(
+          std::make_pair(prod->getName(), std::move(scoredHit)));
+    } else {
+      if (scoredHit->getProp<double>("Similarity") >
+          it->second->getProp<double>("Similarity")) {
+        std::lock_guard lock{d_bestInitHitsMutex};
+        it->second = std::move(scoredHit);
+      }
+    }
+  } else {
+    // if doing bestHit, shove it in bestInitHits so we don't try another
+    // of the same name
+    if (getParams().bestHit) {
+      std::lock_guard lock{d_bestInitHitsMutex};
+      bestInitHits.insert(std::make_pair(prod->getName(), std::move(prod)));
+    }
+  }
+}
+
+void SynthonSpaceShapeSearcher2::initialProcessPossHitsPart(
+    const std::vector<std::unique_ptr<PossibleHit>> &possHits,
+    std::atomic<std::int64_t> &mostRecentPossHit,
+    boost::unordered_flat_map<std::string, std::unique_ptr<ROMol>>
+        &bestInitHits) {
+  const std::int64_t lastPossHit = possHits.size();
+  while (true) {
+    const std::int64_t nextPossHit = ++mostRecentPossHit;
+    if (nextPossHit && !(nextPossHit % 100)) {
+      std::cout << "nextPossHit: " << nextPossHit << " of " << lastPossHit
+                << std::endl;
+    }
+    if (nextPossHit >= lastPossHit) {
+      break;
+    }
+    processPossHit(*possHits[nextPossHit], bestInitHits);
+  }
+}
+
+void SynthonSpaceShapeSearcher2::initialProcessPossHitsThreaded(
+    const std::vector<std::unique_ptr<PossibleHit>> &possHits,
+    unsigned int numThreads,
+    boost::unordered_flat_map<std::string, std::unique_ptr<ROMol>>
+        &bestInitHits) {
+  std::atomic<std::int64_t> mostRecentPossHit = -1;
+  std::vector<std::future<void>> threads;
+  std::cout << "initialProcessPossHitsThreaded : " << numThreads << std::endl;
+  for (unsigned int i = 0; i < numThreads; ++i) {
+    threads.emplace_back(
+        std::async(std::launch::async,
+                   &SynthonSpaceShapeSearcher2::initialProcessPossHitsPart,
+                   std::ref(*this), std::ref(possHits),
+                   std::ref(mostRecentPossHit), std::ref(bestInitHits)));
+  }
+  for (auto &fut : threads) {
+    fut.get();
+  }
+}
 std::vector<std::unique_ptr<ROMol>> SynthonSpaceShapeSearcher2::buildMolHits(
     const std::vector<std::unique_ptr<PossibleHit>> &possHits) {
   std::vector<std::unique_ptr<ROMol>> hitMols;
@@ -504,44 +760,20 @@ std::vector<std::unique_ptr<ROMol>> SynthonSpaceShapeSearcher2::buildMolHits(
   // Overlay them all onto the query and keep the best scoring one
   // for the next stage.
   boost::unordered_flat_map<std::string, std::unique_ptr<ROMol>> bestInitHits;
-  for (const auto &pHit : possHits) {
-    std::cout << "Looking at poss hit " << pHit->molName << std::endl;
-    if (getParams().bestHit &&
-        bestInitHits.find(pHit->molName) != bestInitHits.end()) {
-      // We've already built an example of this, we're going to do the
-      // conformation expansion on it, so don't bother with any more.
-      std::cout << "Not doing any more of " << pHit->molName << std::endl;
-      continue;
+  const unsigned int numThreads = getNumThreadsToUse(getParams().numThreads);
+
+  if (numThreads == 1) {
+    std::uint64_t ii = 0;
+    for (const auto &pHit : possHits) {
+      std::cout << "Looking at poss hit " << pHit->molName
+                << " score = " << pHit->score << " :: " << ii++ << " of "
+                << possHits.size() << std::endl;
+      processPossHit(*pHit, bestInitHits);
     }
-    auto prod = buildMolFromPossibleHit(*pHit, getParams().randomSeed,
-                                        getParams().timeOut);
-    if (!prod) {
-      continue;
-    }
-    std::unique_ptr<ROMol> scoredHit;
-    std::array<double, 3> scores{-1.0, -1.0, -1.0};
-    if (scoreInitialHit(*prod, *pHit->reactionId, pHit->synthonNames, scores,
-                        scoredHit)) {
-      if (!scoredHit) {
-        scoredHit.reset(new ROMol(*prod));
-      }
-      if (const auto &it = bestInitHits.find(prod->getName());
-          it == bestInitHits.end()) {
-        std::cout << " got a hit for it" << std::endl;
-        bestInitHits.insert(
-            std::make_pair(prod->getName(), std::move(scoredHit)));
-      } else {
-        it->second = std::move(scoredHit);
-      }
-    } else {
-      // if doing bestHit, shove it in bestInitHits so we don't try another
-      // of the same name
-      if (getParams().bestHit) {
-        std::cout << " keeping it anyway, because of bestHit" << std::endl;
-        bestInitHits.insert(std::make_pair(prod->getName(), std::move(prod)));
-      }
-    }
+  } else {
+    initialProcessPossHitsThreaded(possHits, numThreads, bestInitHits);
   }
+
   // At this point we have all the products that could be zipped together
   // into a molecule and overlaid onto the query to give a hit within all
   // the cutoffs.  If doing bestHit, then all the potential products
@@ -556,29 +788,29 @@ std::vector<std::unique_ptr<ROMol>> SynthonSpaceShapeSearcher2::buildMolHits(
   }
   for (const auto &[hitName, pHit] : possHitNames) {
     if (const auto &it = bestInitHits.find(hitName); it == bestInitHits.end()) {
+      std::cout << "FULL job for " << hitName << " approx score " << pHit->score
+                << std::endl;
       // We need to build and do this one.
-      std::cout << hitName << " is missing" << std::endl;
       auto prod = buildMolFromPossibleHit(*pHit, getParams().randomSeed,
                                           getParams().timeOut);
       if (prod) {
         double bestSim = getParams().similarityCutoff;
         bool foundHit = bestScoreAllConfs(*prod, *pHit->reactionId,
                                           pHit->synthonNames, bestSim);
-        std::cout << foundHit << " and " << bestSim << std::endl;
         if (foundHit) {
           bestInitHits.insert(std::make_pair(prod->getName(), std::move(prod)));
         }
       }
     } else {
       // We have something.  If bestHit, try and better it.
+      std::cout << "In bestInitHits : "
+                << it->second->getProp<double>("Similarity") << std::endl;
       if (getParams().bestHit) {
-        std::cout << "trying to better " << hitName << std::endl;
         auto prod = std::make_unique<ROMol>(*it->second);
         double bestSim = getParams().similarityCutoff;
         bool foundHit = bestScoreAllConfs(*prod, *pHit->reactionId,
                                           pHit->synthonNames, bestSim);
-        std::cout << foundHit << " and " << prod->getProp<double>("Similarity")
-                  << std::endl;
+        std::cout << "foundHit " << foundHit << " : " << bestSim << std::endl;
         if (foundHit && prod->getProp<double>("Similarity") >
                             it->second->getProp<double>("Similarity")) {
           it->second = std::move(prod);
@@ -588,9 +820,6 @@ std::vector<std::unique_ptr<ROMol>> SynthonSpaceShapeSearcher2::buildMolHits(
           // reject it.
           it->second.reset();
         }
-      } else {
-        std::cout << hitName << " got init score "
-                  << it->second->getProp<double>("Similarity") << std::endl;
       }
     }
   }

@@ -981,7 +981,7 @@ void SynthonSpace::buildSynthonShapes(bool &cancelled,
     std::ranges::sort(sampleMols, [](const auto &a, const auto &b) -> bool {
       return a->d_numAtoms > b->d_numAtoms;
     });
-    auto dgParams = DGeomHelpers::ETKDGv3;
+    auto dgParams = DGeomHelpers::ETKDGv4;
     dgParams.numThreads = 1;
     dgParams.pruneRmsThresh = shapeBuildParams.rmsThreshold;
     dgParams.randomSeed = shapeBuildParams.randomSeed;

@@ -659,14 +659,14 @@ TEST_CASE("ShapeSearch2 Amide") {
   MolToMolFile(*queryMol, "query.sdf");
   SynthonSpaceSearchParams params;
   params.similarityCutoff = 0.8;
-  params.fragSimilarityAdjuster = 0.2;
+  params.fragSimilarityAdjuster = 0.0;
   params.approxSimilarityAdjuster = 0.2;
   params.numConformers = 100;
-  params.numThreads = 1;
+  params.numThreads = 2;
   params.confRMSThreshold = 0.5;
   params.timeOut = 0;
   params.randomSeed = 0xdac;
-  params.bestHit = true;
+  params.bestHit = false;
   auto results = synthonspace.shapeSearch2(*queryMol, params);
   CHECK(results.getHitMolecules().size() == 3);
   for (const auto &mol : results.getHitMolecules()) {
@@ -696,20 +696,25 @@ TEST_CASE("ShapeSearch2 Urea") {
 
   MolToMolFile(*queryMol, "query.sdf");
   SynthonSpaceSearchParams params;
+  // If bestHit = True, ETKDGv4 gives different conformers, so needs 0.7
+  // cutoff for a hit.  bestHit = False finds a good hit with one of the
+  // sets of conformers in the synthon shapes.
   params.similarityCutoff = 0.8;
-  params.fragSimilarityAdjuster = 0.2;
+  params.fragSimilarityAdjuster = 0.0;
   params.approxSimilarityAdjuster = 0.2;
   params.numConformers = 100;
-  params.numThreads = 1;
+  params.numThreads = 2;
   params.confRMSThreshold = 0.5;
   params.timeOut = 0;
   params.randomSeed = 0xdac;
-  params.bestHit = true;
+  params.bestHit = false;
   auto results = synthonspace.shapeSearch2(*queryMol, params);
   CHECK(results.getHitMolecules().size() == 1);
-  auto &mol = results.getHitMolecules().front();
-  std::cout << MolToCXSmiles(*mol) << " " << mol->getName() << " "
-            << mol->getProp<double>("Similarity") << std::endl;
+  if (!results.getHitMolecules().empty()) {
+    auto &mol = results.getHitMolecules().front();
+    std::cout << MolToCXSmiles(*mol) << " " << mol->getName() << " "
+              << mol->getProp<double>("Similarity") << std::endl;
+  }
 }
 
 TEST_CASE("ShapeSearch2 Triazole") {
@@ -723,14 +728,14 @@ TEST_CASE("ShapeSearch2 Triazole") {
   REQUIRE(queryMol);
   SynthonSpaceSearchParams params;
   params.similarityCutoff = 0.8;
-  params.fragSimilarityAdjuster = 0.2;
+  params.fragSimilarityAdjuster = 0.0;
   params.approxSimilarityAdjuster = 0.2;
   params.numConformers = 100;
-  params.numThreads = 1;
+  params.numThreads = -1;
   params.confRMSThreshold = 0.5;
   params.timeOut = 0;
   params.randomSeed = 0xdac;
-  params.bestHit = true;
+  params.bestHit = false;
   params.shapeOverlayOptions.optimMode =
       GaussianShape::OptimMode::SHAPE_PLUS_COLOR_SCORE;
 
@@ -768,32 +773,42 @@ TEST_CASE("Bigger Test of Search2") {
   std::string fullRoot(fName + "/Code/GraphMol/SynthonSpaceSearch/data/");
   std::string dbName = fullRoot + "small_freedom_shapes.spc";
   dbName =
-      "/Users/david/Projects/SynthonSpaceTests/FreedomSpace5.0/freedom_2026_1_shapes_dg.spc";
+      "/Users/david/Projects/SynthonS"
+      "paceTests/FreedomSpace5.0/freedom_2026_1_shapes_dg.spc";
   SynthonSpace synthonspace;
   synthonspace.readDBFile(dbName, 10);
   std::cout << synthonspace.getNumReactions() << " reactions with "
             << synthonspace.getNumSynthons() << " gives "
             << synthonspace.getNumProducts() << " products." << std::endl;
+  synthonspace.summarise(std::cout);
   auto queryMol =
       "C[C@H]1CCN(c2nnc(CO)n2C2CCCC2)C1 |(3.88187,-1.9608,1.02401;3.40947,-0.556473,0.685633;3.49763,-0.278493,-0.787477;2.18424,0.313597,-1.21035;1.39217,0.480256,0.0110759;0.36454,1.42337,0.278193;0.656593,2.66561,0.766052;-0.477075,3.33073,0.923413;-1.48168,2.52297,0.540741;-2.93641,2.8664,0.551747;-3.33354,3.43671,-0.657732;-0.965924,1.32594,0.134935;-1.71735,0.224133,-0.333621;-1.11549,-0.643316,-1.37025;-2.26431,-1.65079,-1.54776;-2.58926,-1.96617,-0.0975393;-2.00229,-0.836476,0.740437;1.90383,-0.551243,0.906815),wD:1.0|"_smiles;
   REQUIRE(queryMol);
   SynthonSpaceSearchParams params;
   params.similarityCutoff = 0.8;
-  params.fragSimilarityAdjuster = 0.2;
+  params.fragSimilarityAdjuster = 0.0;
   params.approxSimilarityAdjuster = 0.2;
   params.numConformers = 100;
-  params.numThreads = 1;
+  params.numThreads = -1;
   params.confRMSThreshold = 0.5;
   params.timeOut = 0;
   params.randomSeed = 0xdac;
-  params.bestHit = true;
+  params.bestHit = false;
   params.shapeOverlayOptions.optimMode =
       GaussianShape::OptimMode::SHAPE_PLUS_COLOR_SCORE;
   auto results = synthonspace.shapeSearch2(*queryMol, params);
+  std::cout << "Number of hits : " << results.getHitMolecules().size()
+            << std::endl;
   unsigned int j = 0;
   for (const auto &mol : results.getHitMolecules()) {
     std::cout << j << " : " << mol->getName() << " : "
               << mol->getProp<double>("Similarity") << std::endl;
     ++j;
+  }
+  auto &bestHit = results.getBestHit();
+  if (bestHit) {
+    std::cout << "Best hit : " << bestHit->getName() << " with similarity "
+              << bestHit->getProp<double>("Similarity") << std::endl;
+    std::cout << MolToCXSmiles(*bestHit) << std::endl;
   }
 }

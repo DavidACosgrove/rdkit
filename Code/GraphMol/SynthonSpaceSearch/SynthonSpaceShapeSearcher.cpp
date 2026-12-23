@@ -1235,13 +1235,14 @@ bool SynthonSpaceShapeSearcher::scoreInitialHit(
     scores = GaussianShape::AlignMolecule(
         getQueryShape()->getShapes(), hit, GaussianShape::ShapeInputOptions(),
         nullptr, getParams().shapeOverlayOptions);
-    for (const auto &s : synthNames) {
-      std::cout << *s << ";";
-    }
-    std::cout << rxnId;
-    std::cout << " : init scores : " << scores[0] << ", " << scores[0] << ", "
-              << scores[2] << std::endl;
-    std::cout << MolToCXSmiles(hit) << std::endl;
+    // for (const auto &s : synthNames) {
+    //   std::cout << *s << ";";
+    // }
+    // std::cout << rxnId;
+    // std::cout << " : init scores : " << scores[0] << ", " << scores[0] << ",
+    // "
+    //           << scores[2] << std::endl;
+    // std::cout << MolToCXSmiles(hit) << std::endl;
     double excludedVol{-1.0}, meanExcludedVol{-1.0};
     if (checkExcludedVols(hit, getParams(), excludedVol, meanExcludedVol)) {
       // If the excluded vol is also ok, take this hit.  Otherwise, pass it

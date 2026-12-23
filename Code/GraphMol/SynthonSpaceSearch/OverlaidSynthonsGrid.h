@@ -34,13 +34,24 @@ class OverlaidSynthonsGrid {
   // Only ever uses the active shape of the shape.
   OverlaidSynthonsGrid(GaussianShape::ShapeInput &shape, double spacing,
                        double padding = 4.0);
+  // Make an empty grid of the given size.
+  OverlaidSynthonsGrid(const double *origin, double spacing, unsigned int numX,
+                       unsigned int numY, unsigned int numZ);
   OverlaidSynthonsGrid(const OverlaidSynthonsGrid &) = delete;
   OverlaidSynthonsGrid &operator=(const OverlaidSynthonsGrid &) = delete;
   OverlaidSynthonsGrid(OverlaidSynthonsGrid &&) = delete;
   OverlaidSynthonsGrid &operator=(OverlaidSynthonsGrid &&) = delete;
   ~OverlaidSynthonsGrid() = default;
 
+  // Merge 2 grids of the same size, putting the contents into this.
+  void mergeGrid(const OverlaidSynthonsGrid &other);
+
   std::uint64_t getGridSize() const { return d_numX * d_numY * d_numZ; }
+  void getGridSizes(unsigned int &numX, unsigned int &numY,
+                    unsigned int &numZ) const;
+
+  const double *getOrigin() const { return d_origin; }
+  double getSpacing() const { return d_spacing; }
   const std::unique_ptr<std::vector<const OverlaidSynthon *>> &
   getGridPointContents(std::uint64_t pointId) const;
   //! \brief get the contents at the grid point and +/- offset points either
@@ -66,7 +77,9 @@ class OverlaidSynthonsGrid {
   std::int64_t getGridIndex(unsigned int xi, unsigned int yi,
                             unsigned int zi) const;
 
-  // Add the overlaid synthon to the grid.
+  // Add the overlaid synthon to the grid.  It will possibly be added more
+  // than once if it has more than 1 dummy atom.  It will only be added if
+  // both the dummy and its corresponding attachment atom are in the grid.
   void addSynthon(const OverlaidSynthon *ovSynth);
 
  private:

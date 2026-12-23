@@ -34,6 +34,8 @@ namespace GaussianShape {
   \param xform         if passed in as non-null, will be populated with the
                        transformation matrix that aligns fit onto ref.
   \param overlayOpts   options for the overlay
+  \param allOvs        if not null, returns the scores and transforms for all
+                       the start points.
 
 \return an array of the combination score of the shape Tversky value and the
   color Tversky value (zero if colors not used) and the individual values.  If

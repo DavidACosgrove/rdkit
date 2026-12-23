@@ -72,8 +72,25 @@ class SynthonSpaceShapeSearcher2 : public SynthonSpaceShapeSearcher {
   }
 
  private:
+  // This is for controlling additions to bestInitHits in processPossHit.
+  mutable std::mutex d_bestInitHitsMutex;
+
   std::vector<std::unique_ptr<ROMol>> buildMolHits(
       const std::vector<std::unique_ptr<PossibleHit>> &possHits);
+  void processPossHit(
+      const PossibleHit &possHit,
+      boost::unordered_flat_map<std::string, std::unique_ptr<ROMol>>
+          &bestInitHits);
+  void initialProcessPossHitsThreaded(
+      const std::vector<std::unique_ptr<PossibleHit>> &possHits,
+      unsigned int numThreads,
+      boost::unordered_flat_map<std::string, std::unique_ptr<ROMol>>
+          &bestInitHits);
+  void initialProcessPossHitsPart(
+      const std::vector<std::unique_ptr<PossibleHit>> &possHits,
+      std::atomic<std::int64_t> &mostRecentPossHit,
+      boost::unordered_flat_map<std::string, std::unique_ptr<ROMol>>
+          &bestInitHits);
 };
 }  // namespace SynthonSpaceSearch
 }  // namespace RDKit

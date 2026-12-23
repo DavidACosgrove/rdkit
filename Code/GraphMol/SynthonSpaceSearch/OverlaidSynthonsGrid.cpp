@@ -47,6 +47,44 @@ OverlaidSynthonsGrid::OverlaidSynthonsGrid(GaussianShape::ShapeInput &shape,
   d_overlaidSynthons.resize(d_numX * d_numY * d_numZ);
 }
 
+OverlaidSynthonsGrid::OverlaidSynthonsGrid(const double *origin, double spacing,
+                                           unsigned int numX, unsigned int numY,
+                                           unsigned int numZ)
+    : d_numX(numX), d_numY(numY), d_numZ(numZ), d_spacing(spacing) {
+  d_origin[0] = origin[0];
+  d_origin[1] = origin[1];
+  d_origin[2] = origin[2];
+  d_overlaidSynthons.resize(d_numX * d_numY * d_numZ);
+}
+
+void OverlaidSynthonsGrid::mergeGrid(const OverlaidSynthonsGrid &other) {
+  // Check the sizes.  It's not very useful if they don't also have the
+  // same origins and spacing, but not a catastrophic error.
+  PRECONDITION(d_numX == other.d_numX && d_numY == other.d_numY &&
+                   d_numZ == other.d_numZ,
+               "Grids not same size.");
+  for (size_t i = 0; i < d_numX * d_numY * d_numZ; ++i) {
+    if (other.d_overlaidSynthons[i]) {
+      if (!d_overlaidSynthons[i]) {
+        d_overlaidSynthons[i] =
+            std::make_unique<std::vector<const OverlaidSynthon *>>();
+      }
+      d_overlaidSynthons[i]->reserve(d_overlaidSynthons[i]->size() +
+                                     other.d_overlaidSynthons[i]->size());
+      d_overlaidSynthons[i]->insert(d_overlaidSynthons[i]->end(),
+                                    other.d_overlaidSynthons[i]->begin(),
+                                    other.d_overlaidSynthons[i]->end());
+    }
+  }
+}
+
+void OverlaidSynthonsGrid::getGridSizes(unsigned int &numX, unsigned int &numY,
+                                        unsigned int &numZ) const {
+  numX = d_numX;
+  numY = d_numY;
+  numZ = d_numZ;
+}
+
 const std::unique_ptr<std::vector<const OverlaidSynthon *>> &
 OverlaidSynthonsGrid::getGridPointContents(std::uint64_t pointId) const {
   if (pointId >= d_numX * d_numY * d_numZ) {
@@ -149,13 +187,18 @@ std::int64_t OverlaidSynthonsGrid::getGridIndex(unsigned int xi,
 void OverlaidSynthonsGrid::addSynthon(const OverlaidSynthon *ovSynth) {
   for (unsigned i = 0; i < ovSynth->synthon->getNumDummies(); ++i) {
     auto idx = getGridPointIndex(ovSynth->dummyCoords.data() + 3 * i);
+    // If idx was -1, it was outside the grid and therefore not of interest.
     if (idx != -1) {
-      // If idx was -1, it was outside the grid and therefore not of interest.
-      if (!d_overlaidSynthons[idx]) {
-        d_overlaidSynthons[idx] =
-            std::make_unique<std::vector<const OverlaidSynthon *>>();
+      // Also check the corresponding attach atom.  If that's not in the grid
+      // it's also not a useful addition.
+      auto attachIdx = getGridPointIndex(ovSynth->attachCoords.data() + 3 * i);
+      if (attachIdx != -1) {
+        if (!d_overlaidSynthons[idx]) {
+          d_overlaidSynthons[idx] =
+              std::make_unique<std::vector<const OverlaidSynthon *>>();
+        }
+        d_overlaidSynthons[idx]->push_back(ovSynth);
       }
-      d_overlaidSynthons[idx]->push_back(ovSynth);
     }
   }
 }

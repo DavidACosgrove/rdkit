@@ -428,7 +428,7 @@ TEST_CASE("Shape More Small tests") {
   REQUIRE(rdbase);
   std::string fName(rdbase);
   std::string fullRoot(fName + "/Code/GraphMol/SynthonSpaceSearch/data/");
-#if 0
+#if 1
   // These are the source files for the shape databases.  Useful to keep
   // around in case the databases ever need updating.
   std::vector<std::string> libNames{
@@ -470,13 +470,13 @@ TEST_CASE("Shape More Small tests") {
   ShapeBuildParams shapeBuildOptions;
   shapeBuildOptions.numConfs = 100;
   shapeBuildOptions.rmsThreshold = 0.5;
-  shapeBuildOptions.numThreads = 1;
-  shapeBuildOptions.shapeSimThreshold = 0.95;
+  shapeBuildOptions.numThreads = -1;
+  shapeBuildOptions.shapeSimThreshold = -1.0;
   shapeBuildOptions.randomSeed = 0xdac;
 
   for (size_t i = 0; i < dbNames.size(); i++) {
     SynthonSpace synthonspace;
-#if 0
+#if 1
     // In case the databases ever need updating.
     bool cancelled = false;
     synthonspace.readTextFile(libNames[i], cancelled);
