@@ -662,7 +662,7 @@ TEST_CASE("ShapeSearch2 Amide") {
   params.fragSimilarityAdjuster = 0.0;
   params.approxSimilarityAdjuster = 0.2;
   params.numConformers = 100;
-  params.numThreads = 2;
+  params.numThreads = 1;
   params.confRMSThreshold = 0.5;
   params.timeOut = 0;
   params.randomSeed = 0xdac;
@@ -773,8 +773,7 @@ TEST_CASE("Bigger Test of Search2") {
   std::string fullRoot(fName + "/Code/GraphMol/SynthonSpaceSearch/data/");
   std::string dbName = fullRoot + "small_freedom_shapes.spc";
   dbName =
-      "/Users/david/Projects/SynthonS"
-      "paceTests/FreedomSpace5.0/freedom_2026_1_shapes_dg.spc";
+      "/home/dave/Projects/SynthonSpaceTests/FreedomSpace5.0/freedom_space_dg_shapes.spc";
   SynthonSpace synthonspace;
   synthonspace.readDBFile(dbName, 10);
   std::cout << synthonspace.getNumReactions() << " reactions with "
